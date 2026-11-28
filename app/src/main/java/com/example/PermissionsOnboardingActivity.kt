@@ -61,7 +61,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.alarm.AppPermissionsStatus
 import com.example.alarm.OnboardingPrefs
@@ -69,6 +71,8 @@ import com.example.alarm.PermissionsHelper
 import com.example.alarm.PrayerAlarmScheduler
 import com.example.data.local.AppPreferences
 import com.example.service.PrayerCountdownService
+import com.example.ui.components.DarbBrandIconEmblem
+import com.example.ui.components.DarbCalligraphyTitle
 import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.LocalIslamicColors
@@ -281,26 +285,24 @@ private fun PermissionsOnboardingScreen(
                         .align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(SoftGold.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "إعداد الأذونات",
-                            tint = Color(0xFFF6DC97),
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    DarbBrandIconEmblem(
+                        size = 76.dp,
+                        cornerRadius = 20.dp,
+                        borderWidth = 1.6.dp
+                    )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    DarbCalligraphyTitle(
+                        fontSize = 30.sp,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = "إعداد الأذونات والتنبيهات",
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
                     )
@@ -310,7 +312,8 @@ private fun PermissionsOnboardingScreen(
                     Text(
                         text = "فعّل هذه الأذونات ليصدح الأذان في وقته بدقة ويعمل عدّاد الصلاة القادمة دون انقطاع",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.88f)
+                        color = Color.White.copy(alpha = 0.88f),
+                        textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))

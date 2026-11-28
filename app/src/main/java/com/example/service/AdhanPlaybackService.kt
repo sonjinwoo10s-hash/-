@@ -178,7 +178,7 @@ class AdhanPlaybackService : Service() {
     private var sessionToken: Long = 0L
 
     private var activeTitle: String = "الأذان"
-    private var activeSubtitle: String = "رفيق المسلم"
+    private var activeSubtitle: String = "درب المسلم"
     private var activeMuezzinId: String = ""
     private var activeMuezzinName: String = ""
     private var activeSources: List<String> = emptyList()
@@ -441,7 +441,7 @@ class AdhanPlaybackService : Service() {
         activeMuezzinId = intent.getStringExtra(EXTRA_MUEZZIN_ID).orEmpty()
         activeMuezzinName = intent.getStringExtra(EXTRA_MUEZZIN_NAME).orEmpty().ifBlank { "الأذان" }
         activeTitle = "الأذان — $activeMuezzinName"
-        activeSubtitle = "رفيق المسلم • معاينة الأذان"
+        activeSubtitle = "درب المسلم • معاينة الأذان"
         activeSources = intent.getStringArrayListExtra(EXTRA_SOURCES).orEmpty().filter { it.isNotBlank() }
         activeSourceIndex = 0
 
@@ -547,7 +547,7 @@ class AdhanPlaybackService : Service() {
         activeMuezzinId = intent.getStringExtra(EXTRA_MUEZZIN_ID).orEmpty()
         activeMuezzinName = intent.getStringExtra(EXTRA_MUEZZIN_NAME).orEmpty().ifBlank { "صوت التنبيه" }
         activeTitle = "معاينة التنبيه — $activeMuezzinName"
-        activeSubtitle = "رفيق المسلم • تنبيهات قبل وبعد الأذان"
+        activeSubtitle = "درب المسلم • تنبيهات قبل وبعد الأذان"
         activeSources = intent.getStringArrayListExtra(EXTRA_SOURCES).orEmpty().filter { it.isNotBlank() }
         activeSourceIndex = 0
 
@@ -925,7 +925,7 @@ class AdhanPlaybackService : Service() {
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, activeTitle)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, activeSubtitle)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, "رفيق المسلم — الأذان")
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, "درب المسلم — الأذان")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs.toLong())
             .build()
         session.setMetadata(metadata)

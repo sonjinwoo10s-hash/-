@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,6 +82,8 @@ import com.example.data.local.OfflineIslamicData
 import com.example.data.local.PersistentOfflineStorage
 import com.example.ui.components.AboutCopyrightModal
 import com.example.ui.components.AppUpdateOverlayHost
+import com.example.ui.components.DarbBrandIconEmblem
+import com.example.ui.components.DarbCalligraphyTitle
 import com.example.ui.components.GlobalLocationModal
 import com.example.ui.components.StickyQuranMiniPlayer
 import com.example.ui.screens.AzkarScreen
@@ -814,33 +817,18 @@ private fun RafiqTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SoftGold.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.5f)),
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.NightlightRound,
-                            contentDescription = "شعار رفيق المسلم",
-                            tint = Color(0xFFF4D88B),
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
+                DarbBrandIconEmblem(
+                    size = 44.dp,
+                    cornerRadius = 13.dp,
+                    borderWidth = 1.2.dp
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
-                    Text(
-                        text = "رفيق المسلم",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
+                    DarbCalligraphyTitle(fontSize = 25.sp)
                     Text(
                         text = greeting,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.82f)
+                        color = Color.White.copy(alpha = 0.84f)
                     )
                 }
             }

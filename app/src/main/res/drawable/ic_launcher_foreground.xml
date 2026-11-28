@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/icon_rafiq_fg"
+        android:drawable="@drawable/ic_darb_almuslim_logo"
         android:gravity="center" />
 </layer-list>

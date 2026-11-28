@@ -1420,10 +1420,10 @@ private fun DailyInspirationCard(
                 quote = verse,
                 fontSizeSp = 21,
                 onCopy = {
-                    onCopy("${verse.text}\n(${verse.reference})\n— من تطبيق رفيق المسلم", "الآية")
+                    onCopy("${verse.text}\n(${verse.reference})\n— من تطبيق درب المسلم", "الآية")
                 },
                 onShare = {
-                    onShare("${verse.text}\n(${verse.reference})\n— من تطبيق رفيق المسلم")
+                    onShare("${verse.text}\n(${verse.reference})\n— من تطبيق درب المسلم")
                 }
             )
 
@@ -1434,10 +1434,10 @@ private fun DailyInspirationCard(
                 quote = hadith,
                 fontSizeSp = 19,
                 onCopy = {
-                    onCopy("${hadith.text}\n(${hadith.reference})\n— من تطبيق رفيق المسلم", "الحديث")
+                    onCopy("${hadith.text}\n(${hadith.reference})\n— من تطبيق درب المسلم", "الحديث")
                 },
                 onShare = {
-                    onShare("${hadith.text}\n(${hadith.reference})\n— من تطبيق رفيق المسلم")
+                    onShare("${hadith.text}\n(${hadith.reference})\n— من تطبيق درب المسلم")
                 }
             )
         }
@@ -1567,7 +1567,7 @@ fun MiniActionPill(
 
 fun copyTextToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("رفيق المسلم", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("درب المسلم", text))
 }
 
 fun sharePlainText(context: Context, text: String) {

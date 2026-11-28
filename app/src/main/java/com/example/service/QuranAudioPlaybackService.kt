@@ -242,7 +242,7 @@ class QuranAudioPlaybackService : Service() {
         val metadata = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, snapshot.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, snapshot.subtitle)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, "رفيق المسلم — القرآن الكريم")
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, "درب المسلم — القرآن الكريم")
             .putLong(MediaMetadata.METADATA_KEY_DURATION, snapshot.durationMs.toLong().coerceAtLeast(0L))
             .build()
         session.setMetadata(metadata)

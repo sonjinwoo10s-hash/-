@@ -1349,7 +1349,7 @@ fun ToolsScreen(
         // 5. Subtle Copyright Footer
         item(key = "copyright_footer") {
             Text(
-                text = "© 2026 رفيق المسلم — جميع الحقوق محفوظة",
+                text = "© 2026 درب المسلم — جميع الحقوق محفوظة",
                 style = MaterialTheme.typography.labelSmall,
                 color = islamic.textMuted,
                 textAlign = TextAlign.Center,

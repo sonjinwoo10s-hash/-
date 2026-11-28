@@ -1334,7 +1334,7 @@ private fun SurahReaderView(
                 onShowToast("تم نسخ الآية بنجاح")
             },
             onShare = {
-                sharePlainText(context, "${sheetAyah.text} ﴿${toArabicIndicDigits(sheetAyah.numberInSurah)}﴾\n(${surah.name})\n— من تطبيق رفيق المسلم")
+                sharePlainText(context, "${sheetAyah.text} ﴿${toArabicIndicDigits(sheetAyah.numberInSurah)}﴾\n(${surah.name})\n— من تطبيق درب المسلم")
             }
         )
     }

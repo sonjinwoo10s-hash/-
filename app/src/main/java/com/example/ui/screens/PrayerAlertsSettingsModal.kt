@@ -667,7 +667,7 @@ fun PrayerAlertsSettingsModal(
                                     onCheckedChange = { wantEnabled ->
                                         performKeyTapHaptic(view)
                                         if (wantEnabled && !PrayerScheduleStore.isDndPermissionGranted(context)) {
-                                            onShowToast("يرجى تفعيل إذن «عدم الإزعاج» لرفيق المسلم ثم العودة لتشغيل الوضع الصامت")
+                                            onShowToast("يرجى تفعيل إذن «عدم الإزعاج» لدرب المسلم ثم العودة لتشغيل الوضع الصامت")
                                             runCatching {
                                                 val dndIntent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
                                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.security.SecureConfigVault
 import com.example.ui.theme.AmiriFontFamily
@@ -122,7 +123,7 @@ fun AboutCopyrightModal(
                             color = Color.White
                         )
                         Text(
-                            text = "رفيق المسلم • الإصدار ${BuildConfig.VERSION_NAME}",
+                            text = "درب المسلم • الإصدار ${BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFF6DC97)
                         )
@@ -147,53 +148,49 @@ fun AboutCopyrightModal(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = islamic.emeraldSoft,
-                            border = BorderStroke(1.5.dp, islamic.gold.copy(alpha = 0.65f)),
-                            modifier = Modifier.size(72.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Brush.horizontalGradient(listOf(DeepGreen, EmeraldGreen)))
+                                .padding(horizontal = 22.dp, vertical = 22.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.NightlightRound,
-                                    contentDescription = "شعار رفيق المسلم",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(36.dp)
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                DarbBrandIconEmblem(
+                                    size = 84.dp,
+                                    cornerRadius = 22.dp,
+                                    borderWidth = 1.6.dp
                                 )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                DarbCalligraphyTitle(
+                                    fontSize = 32.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.Black.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = "الإصدار الحالي: ${BuildConfig.VERSION_NAME}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFF6DC97),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "رفيق المسلم",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = AmiriFontFamily),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = islamic.goldSoft,
-                            border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = "الإصدار الحالي: ${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = islamic.goldText,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "تطبيق إسلامي متكامل يجمع المصحف الشريف أوفلاين بالتجويد والتفاسير الموثوقة، ومكتبة الأحاديث النبوية، ومواقيت الصلاة والأذان، والأذكار والقبلة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = islamic.textMuted,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                         )
                     }
                 }
@@ -235,7 +232,7 @@ fun AboutCopyrightModal(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "© 2026 جميع الحقوق محفوظة لتطبيق رفيق المسلم — تطوير: مازن. يُمنع نسخ أو تعديل أو إعادة توزيع التطبيق أو ملفاته دون إذن مسبق.",
+                                text = "© 2026 جميع الحقوق محفوظة لتطبيق درب المسلم — تطوير: مازن. يُمنع نسخ أو تعديل أو إعادة توزيع التطبيق أو ملفاته دون إذن مسبق.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -338,7 +335,7 @@ fun AboutCopyrightModal(
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "© 2026 رفيق المسلم — جميع الحقوق محفوظة",
+                    text = "© 2026 درب المسلم — جميع الحقوق محفوظة",
                     style = MaterialTheme.typography.labelSmall,
                     color = islamic.textMuted,
                     textAlign = TextAlign.Center

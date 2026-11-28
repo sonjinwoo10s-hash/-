@@ -25,6 +25,11 @@ val AmiriQuranFontFamily = FontFamily(
     Font(R.font.amiri_quran, FontWeight.Normal)
 )
 
+val ArefRuqaaFontFamily = FontFamily(
+    Font(R.font.aref_ruqaa, FontWeight.Normal),
+    Font(R.font.aref_ruqaa, FontWeight.Bold)
+)
+
 val AppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CairoFontFamily,
