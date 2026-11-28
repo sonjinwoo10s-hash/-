@@ -61,7 +61,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -84,6 +86,8 @@ import com.example.ui.components.AboutCopyrightModal
 import com.example.ui.components.AppUpdateOverlayHost
 import com.example.ui.components.DarbBrandIconEmblem
 import com.example.ui.components.DarbCalligraphyTitle
+import com.example.ui.components.DarbLaunchSplashState
+import com.example.ui.components.DarbWelcomeSplashOverlay
 import com.example.ui.components.GlobalLocationModal
 import com.example.ui.components.StickyQuranMiniPlayer
 import com.example.ui.screens.AzkarScreen
@@ -103,6 +107,7 @@ import com.example.ui.theme.RafiqAlMuslimTheme
 import com.example.ui.theme.SoftGold
 import com.example.ui.viewmodel.RafiqTab
 import com.example.ui.viewmodel.RafiqViewModel
+import kotlinx.coroutines.delay
 import java.util.Calendar
 
 @Composable
@@ -184,6 +189,26 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // 5-second welcome splash shown strictly once per app launch/session
+    var showLaunchSplash by remember {
+        mutableStateOf(!DarbLaunchSplashState.hasCompletedThisSession && !fajrAlarmRinging)
+    }
+
+    LaunchedEffect(Unit) {
+        if (showLaunchSplash) {
+            delay(DarbLaunchSplashState.SPLASH_DURATION_MILLIS)
+            DarbLaunchSplashState.hasCompletedThisSession = true
+            showLaunchSplash = false
+        }
+    }
+
+    LaunchedEffect(fajrAlarmRinging) {
+        if (fajrAlarmRinging && showLaunchSplash) {
+            DarbLaunchSplashState.hasCompletedThisSession = true
+            showLaunchSplash = false
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -682,19 +707,21 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                 )
             }
 
-            // In-App Direct Auto-Update Dialogs (Update Available, Live Progress, Install Permission)
-            AppUpdateOverlayHost(
-                state = appUpdateState,
-                onStartDownload = viewModel::startAppUpdateDownload,
-                onCancelDownload = viewModel::cancelAppUpdateDownload,
-                onDismiss = viewModel::dismissAppUpdateDialog,
-                onInstallReadyApk = viewModel::installDownloadedApk,
-                onPermissionRequired = viewModel::markInstallPermissionRequired,
-                onShowToast = viewModel::emitToast
-            )
+            // In-App Direct Auto-Update Dialogs (deferred until 5-second welcome splash finishes)
+            if (!showLaunchSplash) {
+                AppUpdateOverlayHost(
+                    state = appUpdateState,
+                    onStartDownload = viewModel::startAppUpdateDownload,
+                    onCancelDownload = viewModel::cancelAppUpdateDownload,
+                    onDismiss = viewModel::dismissAppUpdateDialog,
+                    onInstallReadyApk = viewModel::installDownloadedApk,
+                    onPermissionRequired = viewModel::markInstallPermissionRequired,
+                    onShowToast = viewModel::emitToast
+                )
+            }
 
             // One-time startup Adhan Reliability Prompt if Battery Optimization or Exact Alarms need granting
-            if (showReliabilityPrompt && !permissionsStatus.adhanReliabilityReady && !fajrAlarmRinging) {
+            if (!showLaunchSplash && showReliabilityPrompt && !permissionsStatus.adhanReliabilityReady && !fajrAlarmRinging) {
                 AdhanReliabilityStartupDialog(
                     status = permissionsStatus,
                     onDisableBatteryOptimization = {
@@ -706,6 +733,12 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                     onDismiss = viewModel::dismissReliabilityPrompt
                 )
             }
+
+            // 5-Second Full-Screen Welcome Splash Overlay (shown strictly once per app launch)
+            DarbWelcomeSplashOverlay(
+                visible = showLaunchSplash,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }

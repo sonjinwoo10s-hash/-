@@ -13,6 +13,7 @@ import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -58,7 +59,6 @@ import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -76,6 +76,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +97,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.repository.GlobalLocationConfig
 import com.example.ramadan.CrescentLiveSource
 import com.example.ramadan.RamadanCountdownTick
@@ -146,16 +150,15 @@ fun RamadanCrescentCard(
         )
     }
 
-    var isPreviewTestActive by rememberSaveable { mutableStateOf(false) }
     var isPlayerOpen by rememberSaveable { mutableStateOf(false) }
     var selectedSourceId by rememberSaveable {
         mutableStateOf(RamadanCrescentManager.getPreferredSource(context).id)
     }
     var reloadNonce by remember { mutableIntStateOf(0) }
     var offlineWarningVisible by remember { mutableStateOf(false) }
-    var countdownFinishedLive by remember(sightingTarget.sightingMaghribMillis) {
+    var isLiveWindowOpen by remember(sightingTarget.sightingMaghribMillis) {
         mutableStateOf(
-            RamadanCrescentManager.computeCountdownTick(sightingTarget).hasSightingArrived
+            RamadanCrescentManager.computeCountdownTick(sightingTarget).isLiveWindowOpen
         )
     }
     var isDismissedForYear by remember(sightingTarget.targetHijriYear) {
@@ -163,32 +166,29 @@ fun RamadanCrescentCard(
             RamadanCrescentManager.isDismissedForYear(context, sightingTarget.targetHijriYear)
         )
     }
-    var previewDismissed by remember { mutableStateOf(false) }
 
     val activeSource = remember(selectedSourceId) {
         CrescentLiveSource.fromId(selectedSourceId)
     }
 
-    val effectiveSightingArrived = isPreviewTestActive || countdownFinishedLive
-    val effectiveDismissed = if (isPreviewTestActive) previewDismissed else isDismissedForYear
-
+    // Strict time-gate: Live prompt & broadcast controls are NEVER shown while remaining time > 10s
     val mode = remember(
         isPlayerOpen,
-        effectiveSightingArrived,
-        effectiveDismissed,
-        sightingTarget.isRamadanNow,
-        isPreviewTestActive
+        isLiveWindowOpen,
+        isDismissedForYear,
+        sightingTarget.isRamadanNow
     ) {
         when {
-            isPlayerOpen -> RamadanCardMode.LIVE_PLAYER
-            effectiveSightingArrived && !effectiveDismissed -> RamadanCardMode.LIVE_PROMPT
-            effectiveSightingArrived && effectiveDismissed -> RamadanCardMode.DISMISSED_STATUS
+            isPlayerOpen && isLiveWindowOpen -> RamadanCardMode.LIVE_PLAYER
+            isLiveWindowOpen && !isDismissedForYear -> RamadanCardMode.LIVE_PROMPT
+            isLiveWindowOpen && isDismissedForYear -> RamadanCardMode.DISMISSED_STATUS
             sightingTarget.isRamadanNow -> RamadanCardMode.RAMADAN_ACTIVE
             else -> RamadanCardMode.COUNTDOWN
         }
     }
 
     fun requestOpenLiveStream() {
+        if (!isLiveWindowOpen) return
         if (!RamadanCrescentManager.isDeviceOnline(context)) {
             offlineWarningVisible = true
             onShowToast("البث المباشر يتطلب اتصالاً بالإنترنت")
@@ -201,12 +201,8 @@ fun RamadanCrescentCard(
     fun dismissLivePrompt() {
         offlineWarningVisible = false
         isPlayerOpen = false
-        if (isPreviewTestActive) {
-            previewDismissed = true
-        } else {
-            isDismissedForYear = true
-            RamadanCrescentManager.setDismissedForYear(context, sightingTarget.targetHijriYear, true)
-        }
+        isDismissedForYear = true
+        RamadanCrescentManager.setDismissedForYear(context, sightingTarget.targetHijriYear, true)
     }
 
     fun selectSource(source: CrescentLiveSource) {
@@ -264,105 +260,55 @@ fun RamadanCrescentCard(
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                // Card Header with Crescent badge + Subtle Developer/Preview Test Toggle
+                // Card Header with Crescent badge (clean production header, zero developer/preview buttons)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SoftGold.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.6f)),
+                        modifier = Modifier.size(38.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SoftGold.copy(alpha = 0.22f),
-                            border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.6f)),
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = if (mode == RamadanCardMode.LIVE_PLAYER || mode == RamadanCardMode.LIVE_PROMPT) {
-                                        Icons.Default.LiveTv
-                                    } else {
-                                        Icons.Default.NightsStay
-                                    },
-                                    contentDescription = "هلال رمضان",
-                                    tint = Color(0xFFF6DC97),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = if (sightingTarget.isRamadanNow && !isPreviewTestActive) {
-                                    "شهر رمضان المبارك ${sightingTarget.currentHijriYear} هـ"
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (mode == RamadanCardMode.LIVE_PLAYER || mode == RamadanCardMode.LIVE_PROMPT) {
+                                    Icons.Default.LiveTv
                                 } else {
-                                    "العد التنازلي واستطلاع هلال رمضان"
+                                    Icons.Default.NightsStay
                                 },
-                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmiriFontFamily),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = when {
-                                    isPreviewTestActive -> "وضع معاينة البث المباشر (تجريبي)"
-                                    sightingTarget.isRamadanNow -> "اليوم ${sightingTarget.currentHijriDay} من رمضان • تقبل الله طاعاتكم"
-                                    sightingTarget.isShaban29Today -> "اليوم ٢٩ شعبان • موعد الاستطلاع بعد المغرب (${sightingTarget.sightingMaghribFormatted12})"
-                                    else -> "ليلة استطلاع الهلال: ٢٩ شعبان ${sightingTarget.targetHijriYear} هـ بعد المغرب"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFF6DC97).copy(alpha = 0.92f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                contentDescription = "هلال رمضان",
+                                tint = Color(0xFFF6DC97),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.width(6.dp))
-
-                    // Subtle Developer / Preview Test Toggle so user can test Countdown -> Live Player anytime
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isPreviewTestActive) SoftGold.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.10f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isPreviewTestActive) SoftGold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f)
-                        ),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .testTag("ramadan_preview_test_toggle")
-                            .clickable {
-                                val next = !isPreviewTestActive
-                                isPreviewTestActive = next
-                                previewDismissed = false
-                                offlineWarningVisible = false
-                                if (!next) {
-                                    isPlayerOpen = false
-                                }
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Science,
-                                contentDescription = "معاينة البث المباشر",
-                                tint = Color(0xFFF6DC97),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = if (isPreviewTestActive) "إيقاف المعاينة" else "معاينة البث",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF6DC97)
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (sightingTarget.isRamadanNow) {
+                                "شهر رمضان المبارك ${sightingTarget.currentHijriYear} هـ"
+                            } else {
+                                "العد التنازلي واستطلاع هلال رمضان"
+                            },
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = AmiriFontFamily),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                sightingTarget.isRamadanNow -> "اليوم ${sightingTarget.currentHijriDay} من رمضان • تقبل الله طاعاتكم"
+                                sightingTarget.isShaban29Today -> "اليوم ٢٩ شعبان • موعد الاستطلاع بعد المغرب (${sightingTarget.sightingMaghribFormatted12})"
+                                else -> "ليلة استطلاع الهلال: ٢٩ شعبان ${sightingTarget.targetHijriYear} هـ بعد المغرب"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFF6DC97).copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -431,15 +377,13 @@ fun RamadanCrescentCard(
                         RamadanCardMode.COUNTDOWN -> {
                             RamadanCountdownSection(
                                 target = sightingTarget,
-                                onCountdownFinished = { countdownFinishedLive = true },
-                                onManualOpenLive = { requestOpenLiveStream() }
+                                onLiveWindowOpened = { isLiveWindowOpen = true }
                             )
                         }
 
                         RamadanCardMode.LIVE_PROMPT -> {
                             RamadanLivePromptSection(
                                 sightingTarget = sightingTarget,
-                                isPreviewTest = isPreviewTestActive,
                                 onWatchLive = { requestOpenLiveStream() },
                                 onDismiss = { dismissLivePrompt() }
                             )
@@ -481,11 +425,7 @@ fun RamadanCrescentCard(
                         RamadanCardMode.DISMISSED_STATUS -> {
                             RamadanDismissedSightingStatusSection(
                                 sightingTarget = sightingTarget,
-                                isPreviewTest = isPreviewTestActive,
-                                onWatchLiveManually = { requestOpenLiveStream() },
-                                onResetPreviewPrompt = if (isPreviewTestActive) {
-                                    { previewDismissed = false }
-                                } else null
+                                onWatchLiveManually = { requestOpenLiveStream() }
                             )
                         }
 
@@ -508,8 +448,7 @@ fun RamadanCrescentCard(
 @Composable
 private fun RamadanCountdownSection(
     target: RamadanSightingTarget,
-    onCountdownFinished: () -> Unit,
-    onManualOpenLive: () -> Unit
+    onLiveWindowOpened: () -> Unit
 ) {
     var tick by remember(target.sightingMaghribMillis) {
         mutableStateOf(RamadanCrescentManager.computeCountdownTick(target))
@@ -519,8 +458,8 @@ private fun RamadanCountdownSection(
         while (true) {
             val next = RamadanCrescentManager.computeCountdownTick(target)
             tick = next
-            if (next.hasSightingArrived) {
-                onCountdownFinished()
+            if (next.isLiveWindowOpen) {
+                onLiveWindowOpened()
                 break
             }
             delay(1_000L)
@@ -563,7 +502,7 @@ private fun RamadanCountdownSection(
             }
         }
 
-        // Sighting date metadata bar
+        // Sighting date metadata bar (live broadcast controls remain completely hidden until <= 10s remain)
         if (target.sightingGregorianDateLabel.isNotBlank()) {
             Text(
                 text = "الموعد المتوقع لاستطلاع الهلال: ${target.sightingGregorianDateLabel} • الساعة ${target.sightingMaghribFormatted12}",
@@ -572,66 +511,6 @@ private fun RamadanCountdownSection(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-
-        // On 29th of Sha'ban: allow opening the live broadcast manually anytime from "متابعة رؤية هلال رمضان"
-        if (target.isShaban29Today) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SoftGold.copy(alpha = 0.20f),
-                border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .testTag("shaban29_manual_live_button")
-                    .clickable(onClick = onManualOpenLive)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LiveTv,
-                            contentDescription = "متابعة رؤية هلال رمضان",
-                            tint = Color(0xFFF6DC97),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "متابعة رؤية هلال رمضان",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "افتح البث المباشر الرسمي في أي وقت طوال يوم ٢٩ شعبان",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFF6DC97)
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = SoftGold
-                    ) {
-                        Text(
-                            text = "بث مباشر",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF1A1405),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -676,15 +555,25 @@ private fun CountdownUnitTile(
 }
 
 /**
- * In-place interactive prompt shown automatically the moment the sighting countdown finishes.
+ * In-place interactive prompt revealed ONLY when remaining time <= 10s or broadcast has started.
  */
 @Composable
 private fun RamadanLivePromptSection(
     sightingTarget: RamadanSightingTarget,
-    isPreviewTest: Boolean,
     onWatchLive: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var liveTick by remember(sightingTarget.sightingMaghribMillis) {
+        mutableStateOf(RamadanCrescentManager.computeCountdownTick(sightingTarget))
+    }
+
+    LaunchedEffect(sightingTarget.sightingMaghribMillis) {
+        while (!liveTick.hasSightingArrived) {
+            delay(1_000L)
+            liveTick = RamadanCrescentManager.computeCountdownTick(sightingTarget)
+        }
+    }
+
     val pulse = rememberInfiniteTransition(label = "live_dot_pulse")
     val dotAlpha by pulse.animateFloat(
         initialValue = 0.35f,
@@ -695,6 +584,13 @@ private fun RamadanLivePromptSection(
         ),
         label = "live_dot_alpha"
     )
+
+    val remainingSeconds = ((liveTick.remainingMillis + 999L) / 1000L).coerceAtLeast(0L)
+    val liveStatusBadge = if (!liveTick.hasSightingArrived && remainingSeconds > 0L) {
+        "يبدأ البث المباشر خلال $remainingSeconds ثانية • ٢٩ شعبان ${sightingTarget.targetHijriYear} هـ"
+    } else {
+        "بث مباشر الآن • ٢٩ شعبان ${sightingTarget.targetHijriYear} هـ"
+    }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -721,7 +617,7 @@ private fun RamadanLivePromptSection(
                         .background(Color(0xFFEF4444).copy(alpha = dotAlpha))
                 )
                 Text(
-                    text = if (isPreviewTest) "بث مباشر (وضع المعاينة)" else "بث مباشر الآن • ٢٩ شعبان ${sightingTarget.targetHijriYear} هـ",
+                    text = liveStatusBadge,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFFF6DC97)
@@ -814,13 +710,17 @@ private fun IsolatedCrescentLivePlayer(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val loadKey = "$embedUrl#$reloadNonce"
 
     var isStreamLoading by remember(loadKey) { mutableStateOf(true) }
     var hasLoadError by remember(loadKey) { mutableStateOf(false) }
+    var isRendererGone by remember(loadKey) { mutableStateOf(false) }
+    var useSoftwareLayerFallback by remember { mutableStateOf(false) }
+    var webViewInstanceNonce by remember { mutableIntStateOf(0) }
 
     // Keep track of the exact loaded key on the WebView so Compose updates NEVER reload an already-playing stream
-    val lastLoadedKeyHolder = remember { mutableStateOf<String?>(null) }
+    val lastLoadedKeyHolder = remember(webViewInstanceNonce) { mutableStateOf<String?>(null) }
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val fullscreenDialogRef = remember { mutableStateOf<Dialog?>(null) }
     val fullscreenCallbackRef = remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -832,18 +732,42 @@ private fun IsolatedCrescentLivePlayer(
         fullscreenDialogRef.value = null
     }
 
-    DisposableEffect(Unit) {
+    fun safelyDestroyWebView(target: WebView?) {
+        val wv = target ?: return
+        if (webViewRef.value === wv) {
+            webViewRef.value = null
+        }
+        runCatching {
+            wv.stopLoading()
+            wv.webChromeClient = null
+            wv.onPause()
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.removeAllViews()
+            wv.destroy()
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            val wv = webViewRef.value ?: return@LifecycleEventObserver
+            val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                activity?.isInPictureInPictureMode == true
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> if (!inPip) runCatching { wv.onPause() }
+                Lifecycle.Event.ON_RESUME -> runCatching { wv.onResume() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    DisposableEffect(webViewInstanceNonce) {
         onDispose {
             dismissFullscreenVideo()
-            webViewRef.value?.let { wv ->
-                runCatching {
-                    wv.stopLoading()
-                    wv.loadUrl("about:blank")
-                    wv.onPause()
-                    wv.destroy()
-                }
-            }
-            webViewRef.value = null
+            safelyDestroyWebView(webViewRef.value)
         }
     }
 
@@ -946,125 +870,177 @@ private fun IsolatedCrescentLivePlayer(
                 .background(Color(0xFF061611))
                 .testTag("ramadan_live_video_frame")
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            if (!isRendererGone) {
+                key(webViewInstanceNonce) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            runCatching {
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    // Avoid forcing LAYER_TYPE_HARDWARE (can trigger GPU rendernode failures
+                                    // on emulators/certain drivers). Use default rendering or software fallback after a crash.
+                                    if (useSoftwareLayerFallback) {
+                                        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                                    } else {
+                                        setLayerType(View.LAYER_TYPE_NONE, null)
+                                    }
 
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            mediaPlaybackRequiresUserGesture = false
-                            useWideViewPort = true
-                            loadWithOverviewMode = true
-                            builtInZoomControls = false
-                            displayZoomControls = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            javaScriptCanOpenWindowsAutomatically = false
-                            setSupportMultipleWindows(false)
-                        }
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                                    }
 
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView?, url: String?) {
+                                    settings.apply {
+                                        javaScriptEnabled = true
+                                        domStorageEnabled = true
+                                        mediaPlaybackRequiresUserGesture = false
+                                        useWideViewPort = true
+                                        loadWithOverviewMode = true
+                                        builtInZoomControls = false
+                                        displayZoomControls = false
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                        javaScriptCanOpenWindowsAutomatically = false
+                                        setSupportMultipleWindows(false)
+                                    }
+
+                                    webViewClient = object : WebViewClient() {
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            isStreamLoading = false
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                isStreamLoading = false
+                                                hasLoadError = true
+                                            }
+                                        }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            // Handle Chromium renderer crashes gracefully so Android
+                                            // never terminates the host app process.
+                                            dismissFullscreenVideo()
+                                            safelyDestroyWebView(view)
+                                            if (!useSoftwareLayerFallback) {
+                                                // Auto-recover once with software layer fallback
+                                                useSoftwareLayerFallback = true
+                                                isStreamLoading = true
+                                                hasLoadError = false
+                                                webViewInstanceNonce += 1
+                                            } else {
+                                                isRendererGone = true
+                                                isStreamLoading = false
+                                                hasLoadError = true
+                                            }
+                                            return true
+                                        }
+                                    }
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onShowCustomView(
+                                            view: View?,
+                                            callback: CustomViewCallback?
+                                        ) {
+                                            if (view == null || activity == null) {
+                                                callback?.onCustomViewHidden()
+                                                return
+                                            }
+                                            dismissFullscreenVideo()
+                                            fullscreenCallbackRef.value = callback
+                                            val dialog = Dialog(
+                                                activity,
+                                                android.R.style.Theme_Black_NoTitleBar_Fullscreen
+                                            ).apply {
+                                                setCancelable(true)
+                                                val container = FrameLayout(activity).apply {
+                                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                                    addView(
+                                                        view,
+                                                        FrameLayout.LayoutParams(
+                                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                                        )
+                                                    )
+                                                }
+                                                setContentView(container)
+                                                window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                                setOnDismissListener {
+                                                    val cb = fullscreenCallbackRef.value
+                                                    fullscreenCallbackRef.value = null
+                                                    fullscreenDialogRef.value = null
+                                                    runCatching { cb?.onCustomViewHidden() }
+                                                }
+                                            }
+                                            fullscreenDialogRef.value = dialog
+                                            runCatching { dialog.show() }
+                                        }
+
+                                        override fun onHideCustomView() {
+                                            dismissFullscreenVideo()
+                                        }
+                                    }
+
+                                    webViewRef.value = this
+                                    lastLoadedKeyHolder.value = loadKey
+                                    loadDataWithBaseURL(
+                                        "https://www.youtube.com",
+                                        buildResponsiveYoutubeIframeHtml(embedUrl),
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                }
+                            }.getOrElse {
                                 isStreamLoading = false
+                                hasLoadError = true
+                                isRendererGone = true
+                                FrameLayout(ctx).apply {
+                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                }
                             }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: WebResourceError?
-                            ) {
-                                if (request?.isForMainFrame == true) {
+                        },
+                        update = { view ->
+                            val webView = view as? WebView ?: return@AndroidView
+                            if (webViewRef.value !== webView) return@AndroidView
+                            // CRITICAL: Never reload or touch WebView unless embedUrl or reloadNonce truly changed
+                            if (lastLoadedKeyHolder.value != loadKey) {
+                                lastLoadedKeyHolder.value = loadKey
+                                hasLoadError = false
+                                isStreamLoading = true
+                                runCatching {
+                                    webView.loadDataWithBaseURL(
+                                        "https://www.youtube.com",
+                                        buildResponsiveYoutubeIframeHtml(embedUrl),
+                                        "text/html",
+                                        "UTF-8",
+                                        null
+                                    )
+                                }.onFailure {
                                     isStreamLoading = false
                                     hasLoadError = true
                                 }
                             }
                         }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onShowCustomView(
-                                view: View?,
-                                callback: CustomViewCallback?
-                            ) {
-                                if (view == null || activity == null) {
-                                    callback?.onCustomViewHidden()
-                                    return
-                                }
-                                dismissFullscreenVideo()
-                                fullscreenCallbackRef.value = callback
-                                val dialog = Dialog(
-                                    activity,
-                                    android.R.style.Theme_Black_NoTitleBar_Fullscreen
-                                ).apply {
-                                    setCancelable(true)
-                                    val container = FrameLayout(activity).apply {
-                                        setBackgroundColor(android.graphics.Color.BLACK)
-                                        addView(
-                                            view,
-                                            FrameLayout.LayoutParams(
-                                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                                ViewGroup.LayoutParams.MATCH_PARENT
-                                            )
-                                        )
-                                    }
-                                    setContentView(container)
-                                    window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                    setOnDismissListener {
-                                        val cb = fullscreenCallbackRef.value
-                                        fullscreenCallbackRef.value = null
-                                        fullscreenDialogRef.value = null
-                                        runCatching { cb?.onCustomViewHidden() }
-                                    }
-                                }
-                                fullscreenDialogRef.value = dialog
-                                runCatching { dialog.show() }
-                            }
-
-                            override fun onHideCustomView() {
-                                dismissFullscreenVideo()
-                            }
-                        }
-
-                        webViewRef.value = this
-                        lastLoadedKeyHolder.value = loadKey
-                        loadDataWithBaseURL(
-                            "https://www.youtube.com",
-                            buildResponsiveYoutubeIframeHtml(embedUrl),
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
-                    }
-                },
-                update = { webView ->
-                    // CRITICAL: Never reload or touch WebView unless embedUrl or reloadNonce truly changed
-                    if (lastLoadedKeyHolder.value != loadKey) {
-                        lastLoadedKeyHolder.value = loadKey
-                        hasLoadError = false
-                        isStreamLoading = true
-                        webView.loadDataWithBaseURL(
-                            "https://www.youtube.com",
-                            buildResponsiveYoutubeIframeHtml(embedUrl),
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
-                    }
+                    )
                 }
-            )
+            }
 
             // Smooth loading skeleton overlay while iframe initializes
             if (isStreamLoading) {
                 StreamLoadingSkeletonOverlay()
             }
 
-            // Friendly in-player fallback overlay if network temporarily drops
+            // Friendly in-player fallback overlay if network temporarily drops or renderer resets
             if (hasLoadError) {
                 Box(
                     modifier = Modifier
@@ -1115,7 +1091,15 @@ private fun IsolatedCrescentLivePlayer(
                     .height(42.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .testTag("ramadan_live_reload_button")
-                    .clickable(onClick = onReload)
+                    .clickable {
+                        if (isRendererGone) {
+                            isRendererGone = false
+                            hasLoadError = false
+                            isStreamLoading = true
+                            webViewInstanceNonce += 1
+                        }
+                        onReload()
+                    }
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -1272,9 +1256,7 @@ private fun CrescentSourceSwitcherBar(
 @Composable
 private fun RamadanDismissedSightingStatusSection(
     sightingTarget: RamadanSightingTarget,
-    isPreviewTest: Boolean,
-    onWatchLiveManually: () -> Unit,
-    onResetPreviewPrompt: (() -> Unit)?
+    onWatchLiveManually: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -1301,53 +1283,30 @@ private fun RamadanDismissedSightingStatusSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.88f)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = onWatchLiveManually,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldGreen,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("ramadan_manual_reopen_live_button")
             ) {
-                Button(
-                    onClick = onWatchLiveManually,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldGreen,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .testTag("ramadan_manual_reopen_live_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.LiveTv,
-                        contentDescription = null,
-                        tint = Color(0xFFF6DC97),
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "مشاهدة البث المباشر",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                if (isPreviewTest && onResetPreviewPrompt != null) {
-                    OutlinedButton(
-                        onClick = onResetPreviewPrompt,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.6f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF6DC97)),
-                        modifier = Modifier
-                            .height(44.dp)
-                            .testTag("ramadan_reset_preview_prompt_button")
-                    ) {
-                        Text(
-                            text = "إعادة التنبيه",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Default.LiveTv,
+                    contentDescription = null,
+                    tint = Color(0xFFF6DC97),
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "مشاهدة البث المباشر",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }

@@ -88,10 +88,13 @@ data class RamadanCountdownTick(
     val minutes: Long,
     val seconds: Long,
     val remainingMillis: Long,
-    val hasSightingArrived: Boolean
+    val hasSightingArrived: Boolean,
+    val isLiveWindowOpen: Boolean
 )
 
 object RamadanCrescentManager {
+
+    const val LIVE_REVEAL_WINDOW_MILLIS: Long = 10_000L
 
     private const val PREFS_NAME = "rafiq_ramadan_crescent_prefs"
     private const val KEY_DISMISSED_YEAR_PREFIX = "crescent_live_dismissed_year_"
@@ -199,13 +202,15 @@ object RamadanCrescentManager {
         val minutes = (totalSec % 3_600L) / 60L
         val seconds = totalSec % 60L
         val arrived = !target.isRamadanNow && (diff <= 0L)
+        val liveWindowOpen = !target.isRamadanNow && (diff <= LIVE_REVEAL_WINDOW_MILLIS)
         return RamadanCountdownTick(
             days = days,
             hours = hours,
             minutes = minutes,
             seconds = seconds,
             remainingMillis = diff,
-            hasSightingArrived = arrived
+            hasSightingArrived = arrived,
+            isLiveWindowOpen = liveWindowOpen
         )
     }
 
