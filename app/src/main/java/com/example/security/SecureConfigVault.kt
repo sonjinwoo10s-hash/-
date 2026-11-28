@@ -94,6 +94,9 @@ object SecureConfigVault {
     val latestReleaseApiEndpoint: String
         get() = "${String(encHostGithubApi)}/repos/${String(encOwnerRepo)}/releases/latest"
 
+    val releasesPageUrl: String
+        get() = "${String(encHostGithubWeb)}/${String(encOwnerRepo)}/releases/latest"
+
     val fallbackApkDownloadEndpoint: String
         get() = "${String(encHostGithubWeb)}/${String(encOwnerRepo)}/releases/latest/download/rafiq-al-muslim.apk"
 

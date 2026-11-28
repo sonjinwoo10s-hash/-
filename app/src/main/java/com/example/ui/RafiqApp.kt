@@ -712,6 +712,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                 AppUpdateOverlayHost(
                     state = appUpdateState,
                     onStartDownload = viewModel::startAppUpdateDownload,
+                    onRetryCheck = { viewModel.checkForAppUpdate(manual = true) },
                     onCancelDownload = viewModel::cancelAppUpdateDownload,
                     onDismiss = viewModel::dismissAppUpdateDialog,
                     onInstallReadyApk = viewModel::installDownloadedApk,

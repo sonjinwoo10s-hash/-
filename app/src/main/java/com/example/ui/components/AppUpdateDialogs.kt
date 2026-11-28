@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.ui.theme.CardDark
 import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.DeepGreenDark
@@ -71,6 +72,7 @@ enum class AppUpdateDialogStage {
     DOWNLOADING,
     INSTALL_PERMISSION_REQUIRED,
     READY_TO_INSTALL,
+    CHECK_ERROR,
     ERROR
 }
 
@@ -89,6 +91,7 @@ data class AppUpdateUiState(
 fun AppUpdateOverlayHost(
     state: AppUpdateUiState,
     onStartDownload: () -> Unit,
+    onRetryCheck: () -> Unit,
     onCancelDownload: () -> Unit,
     onDismiss: () -> Unit,
     onInstallReadyApk: (File) -> Unit,
@@ -326,7 +329,56 @@ fun AppUpdateOverlayHost(
             )
         }
 
+        AppUpdateDialogStage.CHECK_ERROR -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                containerColor = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(24.dp),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = "تعذّر التحقق من التحديثات",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(32.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "تعذّر التحقق من التحديثات",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                text = {
+                    Text(
+                        text = state.errorMessage ?: "حدث خطأ غير متوقع أثناء فحص التحديثات.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.testTag("update_check_error_message")
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = onRetryCheck,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.testTag("retry_update_check_button")
+                    ) {
+                        Text("إعادة المحاولة", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) {
+                        Text("إغلاق", color = islamic.textMuted)
+                    }
+                }
+            )
+        }
+
         AppUpdateDialogStage.ERROR -> {
+            val fallbackHtmlUrl = state.availableRelease?.htmlUrl
             AlertDialog(
                 onDismissRequest = onDismiss,
                 containerColor = MaterialTheme.colorScheme.surface,
@@ -355,12 +407,27 @@ fun AppUpdateOverlayHost(
                     )
                 },
                 confirmButton = {
-                    Button(
-                        onClick = onStartDownload,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("retry_update_download_button")
-                    ) {
-                        Text("إعادة المحاولة", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!fallbackHtmlUrl.isNullOrBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    AppUpdateManager.openReleasePageInBrowser(context, fallbackHtmlUrl)
+                                        .onFailure { onShowToast("تعذّر فتح المتصفح") }
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.testTag("open_release_page_fallback_button")
+                            ) {
+                                Text("صفحة التحميل", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Button(
+                            onClick = onStartDownload,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("retry_update_download_button")
+                        ) {
+                            Text("إعادة المحاولة", fontWeight = FontWeight.Bold)
+                        }
                     }
                 },
                 dismissButton = {
@@ -457,7 +524,7 @@ private fun FloatingUpdateAvailableDialog(
                                 modifier = Modifier.testTag("update_version_badge")
                             ) {
                                 Text(
-                                    text = "الإصدار ${release.versionName}",
+                                    text = "الإصدار v${release.versionName}",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = NightReadGold,
@@ -482,7 +549,16 @@ private fun FloatingUpdateAvailableDialog(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "الإصدار الحالي لديك: v${AppUpdateManager.normalizeVersionTag(BuildConfig.VERSION_NAME)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         // Release notes label
                         Text(
@@ -545,7 +621,7 @@ private fun FloatingUpdateAvailableDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "تحديث الآن",
+                                    text = "تحميل التحديث الآن",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold
                                 )

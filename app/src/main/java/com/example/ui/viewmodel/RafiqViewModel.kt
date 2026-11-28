@@ -82,6 +82,7 @@ import com.example.data.repository.QuranTimingRepository
 import com.example.ui.components.AppUpdateDialogStage
 import com.example.ui.components.AppUpdateUiState
 import com.example.update.AppUpdateManager
+import com.example.update.UpdateCheckOutcome
 import com.example.data.repository.ReciterRepository
 import com.example.data.repository.TafsirBook
 import com.example.data.repository.TafsirRepository
@@ -3846,17 +3847,25 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         if (current.isChecking || current.stage == AppUpdateDialogStage.DOWNLOADING) return
 
         viewModelScope.launch {
-            _appUpdateState.update { it.copy(isChecking = true) }
+            _appUpdateState.update {
+                it.copy(
+                    isChecking = true,
+                    stage = if (it.stage == AppUpdateDialogStage.CHECK_ERROR) AppUpdateDialogStage.NONE else it.stage,
+                    errorMessage = null
+                )
+            }
             val appCtx = getApplication<Application>().applicationContext
-            val result = AppUpdateManager.checkForNewerRelease(
-                context = appCtx,
-                currentVersionName = BuildConfig.VERSION_NAME
-            )
-            result.onSuccess { release ->
-                if (release != null) {
+            when (
+                val outcome = AppUpdateManager.checkForLatestRelease(
+                    context = appCtx,
+                    currentVersionName = BuildConfig.VERSION_NAME
+                )
+            ) {
+                is UpdateCheckOutcome.UpdateAvailable -> {
+                    val release = outcome.release
                     if (!manual && AppUpdateManager.shouldSuppressPopupForDismissal(appCtx, release.versionName)) {
                         _appUpdateState.update { it.copy(isChecking = false) }
-                        return@onSuccess
+                        return@launch
                     }
                     _appUpdateState.update {
                         it.copy(
@@ -3866,16 +3875,27 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
-                } else {
-                    _appUpdateState.update { it.copy(isChecking = false) }
+                }
+
+                is UpdateCheckOutcome.UpToDate -> {
+                    _appUpdateState.update { it.copy(isChecking = false, errorMessage = null) }
                     if (manual) {
-                        emitToast("أنت على أحدث إصدار (${BuildConfig.VERSION_NAME})")
+                        emitToast("لديك أحدث إصدار (v${outcome.currentVersion})")
                     }
                 }
-            }.onFailure {
-                _appUpdateState.update { it.copy(isChecking = false) }
-                if (manual) {
-                    emitToast("تعذّر التحقق من التحديثات، تأكد من الاتصال بالإنترنت")
+
+                is UpdateCheckOutcome.Error -> {
+                    if (manual) {
+                        _appUpdateState.update {
+                            it.copy(
+                                isChecking = false,
+                                stage = AppUpdateDialogStage.CHECK_ERROR,
+                                errorMessage = outcome.arabicMessage
+                            )
+                        }
+                    } else {
+                        _appUpdateState.update { it.copy(isChecking = false) }
+                    }
                 }
             }
         }
@@ -3883,7 +3903,26 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startAppUpdateDownload() {
         val release = _appUpdateState.value.availableRelease ?: return
-        AppUpdateManager.clearDismissal(getApplication<Application>().applicationContext)
+        val appCtx = getApplication<Application>().applicationContext
+        AppUpdateManager.clearDismissal(appCtx)
+
+        // Fallback cleanly to GitHub Release page (html_url) if no .apk asset was attached
+        if (!release.hasDirectApkAsset) {
+            AppUpdateManager.openReleasePageInBrowser(appCtx, release.htmlUrl)
+                .onSuccess {
+                    _appUpdateState.update { it.copy(stage = AppUpdateDialogStage.NONE, errorMessage = null) }
+                }
+                .onFailure {
+                    _appUpdateState.update {
+                        it.copy(
+                            stage = AppUpdateDialogStage.ERROR,
+                            errorMessage = "تعذّر فتح صفحة تحميل التحديث في المتصفح."
+                        )
+                    }
+                }
+            return
+        }
+
         appUpdateDownloadJob?.cancel()
         appUpdateDownloadJob = viewModelScope.launch {
             _appUpdateState.update {
@@ -3895,7 +3934,6 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     errorMessage = null
                 )
             }
-            val appCtx = getApplication<Application>().applicationContext
             val result = AppUpdateManager.downloadUpdateApk(
                 context = appCtx,
                 downloadUrl = release.downloadUrl,
