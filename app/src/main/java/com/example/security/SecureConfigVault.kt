@@ -91,14 +91,15 @@ object SecureConfigVault {
     val alertsEndpoint: String
         get() = "${String(encHostGithubRaw)}/${String(encOwnerRepo)}/main/alerts.json"
 
+    private val encAppRepo = charArrayOf('s','o','n','j','i','n','w','o','o','1','0','s','-','h','a','s','h','/','-')
     val latestReleaseApiEndpoint: String
-        get() = "${String(encHostGithubApi)}/repos/${String(encOwnerRepo)}/releases/latest"
+        get() = "${String(encHostGithubApi)}/repos/${String(encAppRepo)}/releases/latest"
 
     val releasesPageUrl: String
-        get() = "${String(encHostGithubWeb)}/${String(encOwnerRepo)}/releases/latest"
+        get() = "${String(encHostGithubWeb)}/${String(encAppRepo)}/releases/latest"
 
     val fallbackApkDownloadEndpoint: String
-        get() = "${String(encHostGithubWeb)}/${String(encOwnerRepo)}/releases/latest/download/rafiq-al-muslim.apk"
+        get() = "${String(encHostGithubWeb)}/${String(encAppRepo)}/releases/latest/download/rafiq-al-muslim.apk"
 
     val officialWebsiteUrl: String
         get() = "https://sonjinwoo10s-hash.github.io/adhan-repo/"
