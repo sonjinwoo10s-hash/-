@@ -78,11 +78,18 @@ jobs:
           echo "Found signed APK: $APK_PATH"
           cp "$APK_PATH" rafiq-al-muslim.apk
 
+      - name: Extract app version
+        id: app_version
+        run: |
+          VER=$(grep -E "versionName\s*=" app/build.gradle.kts | head -n 1 | sed -E "s/.*\"([^\"]+)\".*/\1/")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VER"
+
       - name: Publish Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: "رفيق المسلم - أحدث إصدار"
+          tag_name: v${{ steps.app_version.outputs.version }}
+          name: "درب المسلم - v${{ steps.app_version.outputs.version }}"
           files: rafiq-al-muslim.apk
           make_latest: true
           generate_release_notes: true
