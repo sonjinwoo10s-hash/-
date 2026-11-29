@@ -143,6 +143,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val activeWordIndex by viewModel.activeWordIndex.collectAsStateWithLifecycle()
     val tafsirState by viewModel.tafsirState.collectAsStateWithLifecycle()
     val azkarState by viewModel.azkarState.collectAsStateWithLifecycle()
+    val favoriteAzkarIds by viewModel.favoriteAzkarIds.collectAsStateWithLifecycle()
+    val azkarFontSize by viewModel.azkarFontSize.collectAsStateWithLifecycle()
     val tasbihState by viewModel.tasbihState.collectAsStateWithLifecycle()
     val hadithState by viewModel.hadithState.collectAsStateWithLifecycle()
     val favoriteHadithUids by viewModel.favoriteHadithUids.collectAsStateWithLifecycle()
@@ -495,15 +497,25 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                 RafiqTab.AZKAR -> AzkarScreen(
                                     state = azkarState,
                                     tasbihState = tasbihState,
+                                    favoriteAzkarIds = favoriteAzkarIds,
+                                    azkarFontSizeSp = azkarFontSize,
                                     onSelectSubTab = viewModel::selectAzkarSubTab,
                                     onSelectCategory = viewModel::selectAzkarCategory,
+                                    onSelectPostPrayerMode = viewModel::selectPostPrayerMode,
+                                    onSearchChange = viewModel::updateAzkarSearch,
+                                    onFavoritesSearchChange = viewModel::updateAzkarFavoritesSearch,
+                                    onToggleFavorite = viewModel::toggleFavoriteZikr,
+                                    onFontSizeChange = viewModel::updateAzkarFontSize,
                                     onDecrementZikr = viewModel::decrementZikr,
+                                    onResetSingleZikr = viewModel::resetSingleZikr,
                                     onResetCategory = viewModel::resetCurrentAzkarCategory,
+                                    onResetFavorites = viewModel::resetFavoriteAzkar,
                                     onIncrementTasbih = viewModel::incrementTasbih,
                                     onSetTasbihPhrase = viewModel::setTasbihPhrase,
                                     onSetTasbihTarget = viewModel::setTasbihTarget,
                                     onResetTasbihCurrent = viewModel::resetTasbihCurrent,
-                                    onResetTasbihLifetime = viewModel::resetTasbihLifetime
+                                    onResetTasbihLifetime = viewModel::resetTasbihLifetime,
+                                    onShowToast = viewModel::emitToast
                                 )
 
                                 RafiqTab.HADITH -> HadithScreen(

@@ -154,12 +154,62 @@ data class ReciterOption(
     }
 }
 
+enum class PostPrayerMode(
+    val shortLabel: String,
+    val autoBannerTitle: String,
+    val manualBannerTitle: String,
+    val windowHint: String
+) {
+    FAJR(
+        shortLabel = "الفجر",
+        autoBannerTitle = "وضع صلاة الفجر - تلقائي",
+        manualBannerTitle = "وضع صلاة الفجر - يدوي",
+        windowHint = "يشمل أذكار ما بعد صلاة الفجر الخاصة وتكرار المعوذات ٣ مرات"
+    ),
+    MAGHRIB(
+        shortLabel = "المغرب",
+        autoBannerTitle = "وضع صلاة المغرب - تلقائي",
+        manualBannerTitle = "وضع صلاة المغرب - يدوي",
+        windowHint = "يشمل أذكار ما بعد صلاة المغرب الخاصة وتكرار المعوذات ٣ مرات"
+    ),
+    OTHER(
+        shortLabel = "باقي الصلوات",
+        autoBannerTitle = "وضع باقي الصلوات - تلقائي",
+        manualBannerTitle = "وضع باقي الصلوات - يدوي",
+        windowHint = "أذكار الظهر والعصر والعشاء وتكرار المعوذات مرة واحدة"
+    )
+}
+
 data class ZikrItem(
     val id: String,
     val text: String,
     val virtue: String,
-    val requiredCount: Int
-)
+    val requiredCount: Int,
+    val categoryName: String = "",
+    val title: String = "",
+    val normalizedSearchText: String = "",
+    val prayerModes: Set<String> = emptySet(),
+    val fajrMaghribCount: Int? = null
+) {
+    fun isVisibleForPostPrayerMode(mode: PostPrayerMode): Boolean {
+        return prayerModes.isEmpty() || mode.name in prayerModes
+    }
+
+    fun effectiveCountForMode(mode: PostPrayerMode): Int {
+        if (fajrMaghribCount != null && (mode == PostPrayerMode.FAJR || mode == PostPrayerMode.MAGHRIB)) {
+            return fajrMaghribCount
+        }
+        return requiredCount
+    }
+
+    fun prayerModeBadgeLabel(): String? = when {
+        prayerModes.size == 1 && PostPrayerMode.FAJR.name in prayerModes -> "خاص بصلاة الفجر"
+        prayerModes.size == 2 &&
+            PostPrayerMode.FAJR.name in prayerModes &&
+            PostPrayerMode.MAGHRIB.name in prayerModes -> "خاص بالفجر والمغرب"
+        else -> null
+    }
+}
 
 data class TasbihState(
     val phrase: String = "سبحان الله",

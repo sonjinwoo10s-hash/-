@@ -54,6 +54,7 @@ import com.example.data.model.MuezzinItem
 import com.example.data.model.MuezzinRegion
 import com.example.data.model.MushafPaperTheme
 import com.example.data.model.OfflineHadithBookMeta
+import com.example.data.model.PostPrayerMode
 import com.example.data.model.PrayerAlertCategory
 import com.example.data.model.PrayerAlertSound
 import com.example.data.model.PrayerAlertsSettings
@@ -161,13 +162,22 @@ data class TafsirUiState(
 )
 
 data class AzkarUiState(
-    val subTabIndex: Int = 0, // 0 = Azkar, 1 = Tasbih
+    val subTabIndex: Int = 0, // 0 = حصن المسلم, 1 = المفضلة, 2 = السبحة
     val selectedCategory: String = "أذكار الصباح",
     val categories: Map<String, List<ZikrItem>> = emptyMap(),
     val categoryNames: List<String> = emptyList(),
     val isLoading: Boolean = false,
-    val remainingCounts: Map<String, Int> = emptyMap()
-)
+    val remainingCounts: Map<String, Int> = emptyMap(),
+    val searchQuery: String = "",
+    val favoritesSearchQuery: String = "",
+    val autoDetectedPostPrayerMode: PostPrayerMode = PostPrayerMode.OTHER,
+    val manualPostPrayerModeOverride: PostPrayerMode? = null
+) {
+    val activePostPrayerMode: PostPrayerMode
+        get() = manualPostPrayerModeOverride ?: autoDetectedPostPrayerMode
+    val isPostPrayerModeAuto: Boolean
+        get() = manualPostPrayerModeOverride == null
+}
 
 data class HadithUiState(
     val activeSubTab: Int = 0, // 0 = المكتبة والكتب, 1 = المفضلة
@@ -249,6 +259,14 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     val hadithFontSize: StateFlow<Float> = prefs.hadithFontSizeFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), 20f
+    )
+
+    val favoriteAzkarIds: StateFlow<Set<String>> = prefs.favoriteAzkarIdsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
+    )
+
+    val azkarFontSize: StateFlow<Float> = prefs.azkarFontSizeFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), 21f
     )
 
     val countdownNotificationEnabled: StateFlow<Boolean> = prefs.countdownNotificationEnabledFlow.stateIn(
@@ -890,14 +908,32 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun onAzkarTabOpened() {
-        if (_azkarState.value.categories.isNotEmpty() || azkarLoadJob?.isActive == true) return
+        val detectedMode = OfflineAdhkarRepository.detectPostPrayerMode(currentTimings24)
+        if (_azkarState.value.categories.isNotEmpty() || azkarLoadJob?.isActive == true) {
+            updateAutoDetectedPostPrayerMode(detectedMode)
+            return
+        }
         val appCtx = getApplication<Application>().applicationContext
-        _azkarState.update { it.copy(isLoading = true) }
+        _azkarState.update {
+            it.copy(
+                isLoading = true,
+                autoDetectedPostPrayerMode = detectedMode
+            )
+        }
         azkarLoadJob = viewModelScope.launch {
             val loadedCategories = OfflineAdhkarRepository.loadCategories(appCtx)
             val savedAzkar = prefs.getAzkarRemaining(todayKey())
-            val defaults = loadedCategories.values.flatten()
-                .associate { it.id to (savedAzkar[it.id] ?: it.requiredCount) }
+            val effectiveMode = _azkarState.value.manualPostPrayerModeOverride ?: detectedMode
+            val defaults = loadedCategories.values.flatten().associate { item ->
+                val targetCount = item.effectiveCountForMode(effectiveMode)
+                val saved = savedAzkar[item.id]
+                val resolved = when {
+                    saved == null -> targetCount
+                    item.fajrMaghribCount != null -> saved.coerceIn(0, targetCount)
+                    else -> saved
+                }
+                item.id to resolved
+            }
             val names = loadedCategories.keys.toList()
             _azkarState.update { state ->
                 val activeCat = if (loadedCategories.containsKey(state.selectedCategory)) {
@@ -910,6 +946,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     categoryNames = names,
                     selectedCategory = activeCat,
                     remainingCounts = defaults,
+                    autoDetectedPostPrayerMode = detectedMode,
                     isLoading = false
                 )
             }
@@ -1815,6 +1852,12 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
         // Automatically lock/unlock today's 5 prayers in the daily tracker as real time progresses
         refreshFuturePrayerLocks(now.timeInMillis)
+
+        // Automatically update Post-Prayer Adhkar mode in real time as prayer windows transition
+        val detectedPostPrayerMode = OfflineAdhkarRepository.detectPostPrayerMode(currentTimings24, now)
+        if (detectedPostPrayerMode != _azkarState.value.autoDetectedPostPrayerMode) {
+            updateAutoDetectedPostPrayerMode(detectedPostPrayerMode)
+        }
 
         // Check Smart Fajr Alarm auto-trigger when enabled
         val alarmCfg = fajrAlarmSettings.value
@@ -2750,16 +2793,128 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     // =========================================================================
 
     fun selectAzkarSubTab(index: Int) {
-        _azkarState.update { it.copy(subTabIndex = index) }
+        _azkarState.update { it.copy(subTabIndex = index.coerceIn(0, 2)) }
     }
 
     fun selectAzkarCategory(category: String) {
-        _azkarState.update { it.copy(selectedCategory = category) }
+        _azkarState.update { it.copy(selectedCategory = category, subTabIndex = 0) }
+    }
+
+    fun updateAzkarSearch(query: String) {
+        _azkarState.update { it.copy(searchQuery = query) }
+    }
+
+    fun updateAzkarFavoritesSearch(query: String) {
+        _azkarState.update { it.copy(favoritesSearchQuery = query) }
+    }
+
+    fun toggleFavoriteZikr(zikrId: String) {
+        if (zikrId.isBlank()) return
+        val current = favoriteAzkarIds.value
+        val updated = current.toMutableSet()
+        val added = if (updated.contains(zikrId)) {
+            updated.remove(zikrId)
+            false
+        } else {
+            updated.add(zikrId)
+            true
+        }
+        viewModelScope.launch {
+            prefs.saveFavoriteAzkarIds(updated)
+        }
+        emitToast(
+            if (added) "تمت الإضافة إلى مفضلة حصن المسلم"
+            else "تمت الإزالة من المفضلة"
+        )
+    }
+
+    fun updateAzkarFontSize(sizeSp: Float) {
+        val clamped = sizeSp.coerceIn(16f, 32f)
+        viewModelScope.launch {
+            prefs.setAzkarFontSize(clamped)
+        }
+    }
+
+    fun selectPostPrayerMode(mode: PostPrayerMode?) {
+        val prevState = _azkarState.value
+        val prevActiveMode = prevState.activePostPrayerMode
+        val nextOverride = when {
+            mode == null -> null
+            mode == prevState.autoDetectedPostPrayerMode -> null
+            else -> mode
+        }
+        val nextActiveMode = nextOverride ?: prevState.autoDetectedPostPrayerMode
+        val adjustedCounts = adjustDynamicPostPrayerCounts(
+            state = prevState,
+            previousMode = prevActiveMode,
+            nextMode = nextActiveMode
+        )
+        _azkarState.update {
+            it.copy(
+                manualPostPrayerModeOverride = nextOverride,
+                remainingCounts = adjustedCounts
+            )
+        }
+        if (adjustedCounts != prevState.remainingCounts) {
+            viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), adjustedCounts) }
+        }
+    }
+
+    private fun updateAutoDetectedPostPrayerMode(detectedMode: PostPrayerMode) {
+        val prevState = _azkarState.value
+        val prevActiveMode = prevState.activePostPrayerMode
+        val nextActiveMode = prevState.manualPostPrayerModeOverride ?: detectedMode
+        val adjustedCounts = if (prevActiveMode != nextActiveMode) {
+            adjustDynamicPostPrayerCounts(
+                state = prevState,
+                previousMode = prevActiveMode,
+                nextMode = nextActiveMode
+            )
+        } else {
+            prevState.remainingCounts
+        }
+        _azkarState.update {
+            it.copy(
+                autoDetectedPostPrayerMode = detectedMode,
+                remainingCounts = adjustedCounts
+            )
+        }
+        if (adjustedCounts != prevState.remainingCounts) {
+            viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), adjustedCounts) }
+        }
+    }
+
+    private fun adjustDynamicPostPrayerCounts(
+        state: AzkarUiState,
+        previousMode: PostPrayerMode,
+        nextMode: PostPrayerMode
+    ): Map<String, Int> {
+        val postPrayerItems = state.categories[OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME]
+            ?: return state.remainingCounts
+        val dynamicItems = postPrayerItems.filter { it.fajrMaghribCount != null }
+        if (dynamicItems.isEmpty()) return state.remainingCounts
+
+        val updated = state.remainingCounts.toMutableMap()
+        dynamicItems.forEach { item ->
+            val oldMax = item.effectiveCountForMode(previousMode)
+            val newMax = item.effectiveCountForMode(nextMode)
+            val currentRem = updated[item.id]
+            updated[item.id] = when {
+                currentRem == null -> newMax
+                currentRem == oldMax -> newMax
+                else -> currentRem.coerceIn(0, newMax)
+            }
+        }
+        return updated
     }
 
     fun decrementZikr(zikrId: String) {
-        val currentMap = _azkarState.value.remainingCounts
-        val rem = currentMap[zikrId] ?: return
+        val state = _azkarState.value
+        val currentMap = state.remainingCounts
+        val targetItem = state.categories.values.flatten()
+            .firstOrNull { it.id == zikrId } ?: return
+        val fallbackCount = targetItem.effectiveCountForMode(state.activePostPrayerMode)
+        val rem = currentMap[zikrId] ?: fallbackCount
         if (rem <= 0) return
         val nextRem = rem - 1
         val updated = currentMap.toMutableMap().apply { put(zikrId, nextRem) }
@@ -2770,15 +2925,50 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetSingleZikr(zikrId: String) {
+        val state = _azkarState.value
+        val targetItem = state.categories.values.flatten().firstOrNull { it.id == zikrId }
+            ?: OfflineIslamicData.azkarCategories.values.flatten().firstOrNull { it.id == zikrId }
+            ?: return
+        val effectiveCount = targetItem.effectiveCountForMode(state.activePostPrayerMode)
+        val updated = state.remainingCounts.toMutableMap().apply {
+            put(zikrId, effectiveCount)
+        }
+        _azkarState.update { it.copy(remainingCounts = updated) }
+        viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), updated) }
+        emitToast("تم إعادة تصفير عداد الذكر")
+    }
+
     fun resetCurrentAzkarCategory() {
-        val category = _azkarState.value.selectedCategory
-        val items = _azkarState.value.categories[category]
+        val state = _azkarState.value
+        val category = state.selectedCategory
+        val rawItems = state.categories[category]
             ?: OfflineIslamicData.azkarCategories[category].orEmpty()
-        val updated = _azkarState.value.remainingCounts.toMutableMap()
+        val items = if (category == OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME) {
+            OfflineAdhkarRepository.resolvePostPrayerItems(rawItems, state.activePostPrayerMode)
+        } else {
+            rawItems
+        }
+        val updated = state.remainingCounts.toMutableMap()
         items.forEach { updated[it.id] = it.requiredCount }
         _azkarState.update { it.copy(remainingCounts = updated) }
         viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), updated) }
         emitToast("تم تصفير $category")
+    }
+
+    fun resetFavoriteAzkar() {
+        val favIds = favoriteAzkarIds.value
+        if (favIds.isEmpty()) return
+        val state = _azkarState.value
+        val activeMode = state.activePostPrayerMode
+        val allItems = state.categories.values.flatten()
+        val updated = state.remainingCounts.toMutableMap()
+        allItems.filter { it.id in favIds }.forEach {
+            updated[it.id] = it.effectiveCountForMode(activeMode)
+        }
+        _azkarState.update { it.copy(remainingCounts = updated) }
+        viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), updated) }
+        emitToast("تم تصفير عداد الأذكار المفضلة")
     }
 
     fun incrementTasbih() {

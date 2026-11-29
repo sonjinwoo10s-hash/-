@@ -31,4 +31,12 @@
     <string name="prayer_asr">العصر</string>
     <string name="prayer_maghrib">المغرب</string>
     <string name="prayer_isha">العشاء</string>
+    <string name="hisn_al_muslim_title">حصن المسلم</string>
+    <string name="hisn_al_muslim_subtitle">أذكار وأدعية صحيحة من الكتاب والسنة</string>
+    <string name="hisn_search_hint">ابحث في أذكار وأدعية حصن المسلم...</string>
+    <string name="hisn_favorites_tab">المفضلة</string>
+    <string name="hisn_favorites_search_hint">ابحث في أذكارك المفضلة...</string>
+    <string name="hisn_tasbih_tab">السبحة</string>
+    <string name="hisn_bookmark_add">إضافة الذكر إلى المفضلة</string>
+    <string name="hisn_bookmark_remove">إزالة الذكر من المفضلة</string>
 </resources>

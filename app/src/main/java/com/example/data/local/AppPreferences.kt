@@ -58,6 +58,8 @@ class AppPreferences(private val context: Context) {
 
         val AZKAR_DATE = stringPreferencesKey("azkar_date")
         val AZKAR_REMAINING_JSON = stringPreferencesKey("azkar_remaining_json")
+        val FAVORITE_AZKAR_IDS = stringSetPreferencesKey("favorite_azkar_ids")
+        val AZKAR_FONT_SIZE = floatPreferencesKey("azkar_font_size")
 
         // Global Muezzin Library
         val DEFAULT_MUEZZIN_ID = stringPreferencesKey("default_muezzin_id")
@@ -235,6 +237,14 @@ class AppPreferences(private val context: Context) {
         prefs.safeGetFloat(Keys.HADITH_FONT_SIZE, 20f).coerceIn(14f, 36f)
     }.catch { emit(20f) }
 
+    val favoriteAzkarIdsFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
+        prefs.safeGetStringSet(Keys.FAVORITE_AZKAR_IDS, emptySet())
+    }.catch { emit(emptySet()) }
+
+    val azkarFontSizeFlow: Flow<Float> = safeDataFlow.map { prefs ->
+        prefs.safeGetFloat(Keys.AZKAR_FONT_SIZE, 21f).coerceIn(16f, 32f)
+    }.catch { emit(21f) }
+
     val countdownNotificationEnabledFlow: Flow<Boolean> = safeDataFlow.map { prefs ->
         prefs.safeGetBoolean(Keys.COUNTDOWN_NOTIFICATION_ENABLED, false)
     }.catch { emit(false) }
@@ -344,6 +354,16 @@ class AppPreferences(private val context: Context) {
                 it[Keys.AZKAR_DATE] = todayKey
                 it[Keys.AZKAR_REMAINING_JSON] = json
             }
+        }
+    }
+
+    suspend fun saveFavoriteAzkarIds(ids: Set<String>) {
+        runCatching { context.rafiqDataStore.edit { it[Keys.FAVORITE_AZKAR_IDS] = ids } }
+    }
+
+    suspend fun setAzkarFontSize(sizeSp: Float) {
+        runCatching {
+            context.rafiqDataStore.edit { it[Keys.AZKAR_FONT_SIZE] = sizeSp.coerceIn(16f, 32f) }
         }
     }
 

@@ -81,6 +81,9 @@ object SecureConfigVault {
     private val encOwnerRepo = charArrayOf(
         's','o','n','j','i','n','w','o','o','1','0','s','-','h','a','s','h','/','a','d','h','a','n','-','r','e','p','o'
     )
+    private val encAppRepo = charArrayOf(
+        's','o','n','j','i','n','w','o','o','1','0','s','-','h','a','s','h','/','-'
+    )
 
     val muezzinsEndpoint: String
         get() = "${String(encHostGithubRaw)}/${String(encOwnerRepo)}/main/muezzins.json"
@@ -91,7 +94,6 @@ object SecureConfigVault {
     val alertsEndpoint: String
         get() = "${String(encHostGithubRaw)}/${String(encOwnerRepo)}/main/alerts.json"
 
-    private val encAppRepo = charArrayOf('s','o','n','j','i','n','w','o','o','1','0','s','-','h','a','s','h','/','-')
     val latestReleaseApiEndpoint: String
         get() = "${String(encHostGithubApi)}/repos/${String(encAppRepo)}/releases/latest"
 
