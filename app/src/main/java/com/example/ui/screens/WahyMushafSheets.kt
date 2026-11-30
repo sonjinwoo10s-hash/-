@@ -42,6 +42,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -380,7 +381,8 @@ fun WahyOnlineAudioPanel(
     onDownloadMp3: () -> Unit,
     onStopSingleAyah: () -> Unit,
     isCurrentSurahDownloaded: Boolean = false,
-    isCurrentSurahDownloading: Boolean = false
+    isCurrentSurahDownloading: Boolean = false,
+    downloadProgress: Float? = null
 ) {
     val view = LocalView.current
     val bgColor = if (isNightMode) Color(0xFF1A221E) else Color(0xFFF6EFE0)
@@ -516,15 +518,28 @@ fun WahyOnlineAudioPanel(
                     IconButton(
                         onClick = onDownloadMp3,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("mushaf_audio_download_button")
                     ) {
                         when {
-                            isCurrentSurahDownloading -> CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = EmeraldGreen
-                            )
+                            isCurrentSurahDownloading -> {
+                                val pct = downloadProgress
+                                if (pct != null && pct > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { pct.coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = EmeraldGreen,
+                                        trackColor = borderColor
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = EmeraldGreen
+                                    )
+                                }
+                            }
                             isCurrentSurahDownloaded || (isCurrentSurahLoaded && audioState.isPlayingOffline) -> Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "تم تحميل السورة أوفلاين",
@@ -536,6 +551,50 @@ fun WahyOnlineAudioPanel(
                                 tint = mutedColor
                             )
                         }
+                    }
+                }
+            }
+
+            if (isCurrentSurahDownloading) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val pct = downloadProgress
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "جاري تحميل السورة للاستماع أوفلاين...",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isNightMode) Color(0xFFE7C875) else EmeraldGreen
+                        )
+                        if (pct != null && pct > 0f) {
+                            Text(
+                                text = "${(pct * 100).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = textColor
+                            )
+                        }
+                    }
+                    if (pct != null && pct > 0f) {
+                        LinearProgressIndicator(
+                            progress = { pct.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = EmeraldGreen,
+                            trackColor = borderColor
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = EmeraldGreen,
+                            trackColor = borderColor
+                        )
                     }
                 }
             }

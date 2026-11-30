@@ -74,7 +74,8 @@ fun StickyQuranMiniPlayer(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     isCurrentSurahDownloaded: Boolean = false,
-    isCurrentSurahDownloading: Boolean = false
+    isCurrentSurahDownloading: Boolean = false,
+    downloadProgress: Float? = null
 ) {
     val surahNum = audioState.loadedSurahNumber ?: return
     val view = LocalView.current
@@ -125,8 +126,12 @@ fun StickyQuranMiniPlayer(
                         Text(
                             text = buildString {
                                 append(audioState.selectedReciter.arabicName)
-                                if (audioState.isPlayingOffline || isCurrentSurahDownloaded) append(" • أوفلاين ✓")
-                                else if (audioState.isBuffering) append(" • جاري التحميل...")
+                                if (isCurrentSurahDownloading) {
+                                    val pct = downloadProgress?.let { (it * 100).toInt().coerceIn(0, 100) }
+                                    if (pct != null && pct > 0) append(" • جاري التحميل $pct%")
+                                    else append(" • جاري التحميل...")
+                                } else if (audioState.isPlayingOffline || isCurrentSurahDownloaded) append(" • أوفلاين ✓")
+                                else if (audioState.isBuffering) append(" • جاري التشغيل...")
                                 else if (audioState.usedFallbackStream && audioState.isPlaying) append(" • بث بديل")
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -179,15 +184,28 @@ fun StickyQuranMiniPlayer(
                     IconButton(
                         onClick = onDownloadMp3,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(44.dp)
                             .testTag("mini_player_download_button")
                     ) {
                         when {
-                            isCurrentSurahDownloading -> CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = Color(0xFFF6DC97)
-                            )
+                            isCurrentSurahDownloading -> {
+                                val pct = downloadProgress
+                                if (pct != null && pct > 0f) {
+                                    CircularProgressIndicator(
+                                        progress = { pct.coerceIn(0f, 1f) },
+                                        modifier = Modifier.size(19.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = Color(0xFFF6DC97),
+                                        trackColor = Color.White.copy(alpha = 0.25f)
+                                    )
+                                } else {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(19.dp),
+                                        strokeWidth = 2.4.dp,
+                                        color = Color(0xFFF6DC97)
+                                    )
+                                }
+                            }
                             isCurrentSurahDownloaded || audioState.isPlayingOffline -> Icon(
                                 imageVector = Icons.Default.CheckCircle,
                                 contentDescription = "تم تحميل السورة أوفلاين",

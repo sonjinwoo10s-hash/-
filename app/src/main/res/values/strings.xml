@@ -48,4 +48,8 @@
     <string name="hisn_quick_sleep">أذكار النوم</string>
     <string name="hisn_quick_wakeup">أذكار الاستيقاظ</string>
     <string name="hisn_quick_post_prayer">أذكار بعد السلام من الصلاة المفروضة</string>
+    <string name="surah_download_confirm_title">تأكيد تحميل السورة</string>
+    <string name="surah_download_now">تحميل الآن</string>
+    <string name="surah_download_cancel">إلغاء</string>
+    <string name="surah_download_calculating_size">جاري حساب الحجم...</string>
 </resources>

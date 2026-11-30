@@ -119,8 +119,22 @@ import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.MushafCreamPaper
 import com.example.ui.theme.NightReadPaper
 import com.example.ui.theme.SoftGold
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.util.LruCache
+import android.view.WindowManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
+import com.example.ui.theme.MushafCreamBorder
+import com.example.ui.theme.MushafCreamHighlight
+import com.example.ui.theme.MushafCreamInnerBorder
+import com.example.ui.theme.MushafCreamText
+import com.example.ui.theme.NightReadGold
+import com.example.ui.theme.NightReadHighlight
+import com.example.ui.theme.NightReadText
 import com.example.ui.viewmodel.QuranUiState
 import com.example.ui.viewmodel.TafsirUiState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -181,11 +195,29 @@ fun WahyMushafReaderScreen(
     val scope = rememberCoroutineScope()
     val isNightMode = paperTheme == MushafPaperTheme.NIGHT
     val paperBg = if (isNightMode) NightReadPaper else MushafCreamPaper
-    val textColor = if (isNightMode) Color(0xFFEDE8DC) else Color(0xFF1F1B14)
+    val textColor = if (isNightMode) NightReadText else MushafCreamText
     val subtleColor = if (isNightMode) Color(0xFFA7B5AD) else Color(0xFF6B5D43)
-    val goldAccent = if (isNightMode) Color(0xFFE7C875) else Color(0xFF9A7422)
-    val outerFrameColor = if (isNightMode) Color(0xFF3E4E45) else Color(0xFFCFA958)
-    val innerFrameColor = if (isNightMode) Color(0xFF23322B) else Color(0xFF0D5C46).copy(alpha = 0.42f)
+    val goldAccent = if (isNightMode) NightReadGold else Color(0xFF9A7422)
+    val outerFrameColor = if (isNightMode) Color(0xFF8C7238) else MushafCreamBorder
+    val innerFrameColor = if (isNightMode) Color(0xFF2B3B33) else MushafCreamInnerBorder.copy(alpha = 0.38f)
+
+    // Keep screen awake while Quran recitation is actively playing or buffering on the Mushaf screen
+    val isKeepScreenAwakeActive = audioState.isPlaying || audioState.isBuffering ||
+        ayahAudioState.isPlaying || ayahAudioState.isBuffering
+    DisposableEffect(isKeepScreenAwakeActive, view, context) {
+        val window = context.findHostActivity()?.window
+        if (isKeepScreenAwakeActive) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = true
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = false
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            view.keepScreenOn = false
+        }
+    }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var showFontPanel by remember { mutableStateOf(false) }
@@ -736,7 +768,8 @@ fun WahyMushafReaderScreen(
                                 onDownloadMp3 = onDownloadMp3,
                                 onStopSingleAyah = onStopSingleAyah,
                                 isCurrentSurahDownloaded = state.downloadedSurahAudioKeys.contains(currentAudioKey),
-                                isCurrentSurahDownloading = state.downloadingSurahAudioKeys.contains(currentAudioKey)
+                                isCurrentSurahDownloading = state.downloadingSurahAudioKeys.contains(currentAudioKey),
+                                downloadProgress = state.downloadingSurahAudioProgress[currentAudioKey]
                             )
                         }
 
@@ -990,9 +1023,12 @@ private fun WahyMushafSinglePage(
     onLongPressAyah: (MushafPageAyah) -> Unit
 ) {
     val scrollState = rememberScrollState()
-    // Dual-layer highlight: subtle emerald background on active Ayah + crisp golden highlight on active Word
-    val activeAyahTint = if (isNightMode) Color(0x3D4CAF50) else Color(0x2A2E7D32)
-    val activeWordTint = if (isNightMode) Color(0x8CE7B84A) else Color(0x99F2C94C)
+    val pageScope = rememberCoroutineScope()
+    // Theme-aware golden Ayah highlight with crisp high-contrast text in both Light & Dark modes
+    val activeAyahTint = if (isNightMode) NightReadHighlight else MushafCreamHighlight
+    val activeAyahTextColor = if (isNightMode) Color(0xFFFFFDF7) else Color(0xFF1A1A1A)
+    val activeWordTint = if (isNightMode) Color(0x6626A682) else Color(0x85D4AF37)
+    val activeWordTextColor = if (isNightMode) Color(0xFFFFFFFF) else Color(0xFF111111)
     val bookmarkHighlight = if (isNightMode) Color(0xFF28342C) else Color(0xFFF3E2B0)
     val isOpeningSpread = pageData.pageNumber == 1 || pageData.pageNumber == 2
 
@@ -1121,6 +1157,10 @@ private fun WahyMushafSinglePage(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
+                    var blockTopInColumnPx by remember(pageData.pageNumber, block.surahNumber, blockIdx) {
+                        mutableIntStateOf(0)
+                    }
+
                     WahyContinuousAyahParagraph(
                         block = block,
                         fontSizeSp = fontSizeSp,
@@ -1129,7 +1169,9 @@ private fun WahyMushafSinglePage(
                         textColor = textColor,
                         goldAccent = goldAccent,
                         activeAyahTint = activeAyahTint,
+                        activeAyahTextColor = activeAyahTextColor,
                         activeWordTint = activeWordTint,
+                        activeWordTextColor = activeWordTextColor,
                         bookmarkHighlight = bookmarkHighlight,
                         bookmarkedSurah = bookmarkedSurah,
                         bookmarkedAyah = bookmarkedAyah,
@@ -1139,6 +1181,18 @@ private fun WahyMushafSinglePage(
                         canTapToSeek = canTapToSeek && playingSurah == block.surahNumber,
                         selectedAyah = selectedAyah,
                         centerAlign = isOpeningSpread,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            blockTopInColumnPx = coords.positionInParent().y.toInt()
+                        },
+                        onActiveAyahYOffset = { localYOffsetPx ->
+                            val targetScroll = (blockTopInColumnPx + localYOffsetPx - 120)
+                                .coerceIn(0, scrollState.maxValue.coerceAtLeast(0))
+                            if (scrollState.maxValue > 0) {
+                                pageScope.launch {
+                                    scrollState.animateScrollTo(targetScroll)
+                                }
+                            }
+                        },
                         onTapToggleControls = onTapToggleControls,
                         onTapWordOrAyah = onTapWordOrAyah,
                         onLongPressAyah = onLongPressAyah
@@ -1254,7 +1308,9 @@ private fun WahyContinuousAyahParagraph(
     textColor: Color,
     goldAccent: Color,
     activeAyahTint: Color,
+    activeAyahTextColor: Color,
     activeWordTint: Color,
+    activeWordTextColor: Color,
     bookmarkHighlight: Color,
     bookmarkedSurah: Int?,
     bookmarkedAyah: Int?,
@@ -1264,6 +1320,8 @@ private fun WahyContinuousAyahParagraph(
     canTapToSeek: Boolean,
     selectedAyah: MushafPageAyah?,
     centerAlign: Boolean,
+    modifier: Modifier = Modifier,
+    onActiveAyahYOffset: (Int) -> Unit = {},
     onTapToggleControls: () -> Unit,
     onTapWordOrAyah: (MushafPageAyah, Int?) -> Boolean,
     onLongPressAyah: (MushafPageAyah) -> Unit
@@ -1325,8 +1383,11 @@ private fun WahyContinuousAyahParagraph(
     val annotatedText = remember(
         baseBlockData,
         block,
+        tajweedColorsEnabled,
         activeAyahTint,
+        activeAyahTextColor,
         activeWordTint,
+        activeWordTextColor,
         bookmarkHighlight,
         bookmarkedSurah,
         bookmarkedAyah,
@@ -1358,7 +1419,11 @@ private fun WahyContinuousAyahParagraph(
                 if (ayahBg != Color.Transparent) {
                     val start = baseBlockData.ayahTextStartOffsets[idx]
                     val end = baseBlockData.ayahFullEndOffsets[idx]
+                    val ayahTextEnd = (start + ayah.text.length).coerceIn(start, end)
                     builder.addStyle(SpanStyle(background = ayahBg), start, end)
+                    if (isPlaying && !tajweedColorsEnabled && ayahTextEnd > start) {
+                        builder.addStyle(SpanStyle(color = activeAyahTextColor), start, ayahTextEnd)
+                    }
 
                     if (isPlaying && effectiveWordIdx != null) {
                         val wordRange = TajweedEngine.findWordCharRange(ayah.text, effectiveWordIdx)
@@ -1366,7 +1431,14 @@ private fun WahyContinuousAyahParagraph(
                             val wStart = (start + wordRange.first).coerceIn(start, end)
                             val wEnd = (start + wordRange.last + 1).coerceIn(wStart, end)
                             if (wEnd > wStart) {
-                                builder.addStyle(SpanStyle(background = activeWordTint), wStart, wEnd)
+                                builder.addStyle(
+                                    SpanStyle(
+                                        background = activeWordTint,
+                                        color = if (!tajweedColorsEnabled) activeWordTextColor else Color.Unspecified
+                                    ),
+                                    wStart,
+                                    wEnd
+                                )
                             }
                         }
                     }
@@ -1378,6 +1450,21 @@ private fun WahyContinuousAyahParagraph(
 
     var textLayoutResult by remember(block) { mutableStateOf<TextLayoutResult?>(null) }
 
+    // Smooth in-page auto-scroll when the actively recited Ayah sits within this block
+    LaunchedEffect(playingSurah, playingAyah, textLayoutResult, baseBlockData) {
+        if (playingSurah != block.surahNumber || playingAyah == null) return@LaunchedEffect
+        val layout = textLayoutResult ?: return@LaunchedEffect
+        val ayahIdx = block.ayahs.indexOfFirst { it.numberInSurah == playingAyah }
+        if (ayahIdx >= 0 && ayahIdx < baseBlockData.ayahTextStartOffsets.size) {
+            val charOffset = baseBlockData.ayahTextStartOffsets[ayahIdx]
+                .coerceIn(0, (annotatedText.length - 1).coerceAtLeast(0))
+            if (annotatedText.isNotEmpty()) {
+                val box = layout.getBoundingBox(charOffset)
+                onActiveAyahYOffset(box.top.toInt())
+            }
+        }
+    }
+
     Text(
         text = annotatedText,
         style = MaterialTheme.typography.bodyLarge.copy(
@@ -1387,7 +1474,7 @@ private fun WahyContinuousAyahParagraph(
             textAlign = if (centerAlign) TextAlign.Center else TextAlign.Justify
         ),
         onTextLayout = { textLayoutResult = it },
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .pointerInput(block, annotatedText, canTapToSeek, baseBlockData) {
                 detectTapGestures(
@@ -1433,4 +1520,10 @@ private fun WahyContinuousAyahParagraph(
                 )
             }
     )
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }

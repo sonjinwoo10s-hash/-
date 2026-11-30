@@ -90,6 +90,7 @@ import com.example.ui.components.DarbLaunchSplashState
 import com.example.ui.components.DarbWelcomeSplashOverlay
 import com.example.ui.components.GlobalLocationModal
 import com.example.ui.components.StickyQuranMiniPlayer
+import com.example.ui.components.SurahDownloadConfirmDialog
 import com.example.ui.screens.AzkarScreen
 import com.example.ui.screens.FajrAlarmRingingScreen
 import com.example.ui.screens.FajrAlarmSettingsModal
@@ -141,6 +142,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val ayahAudioState by viewModel.ayahAudioState.collectAsStateWithLifecycle()
     val activeVerseKey by viewModel.activeVerseKey.collectAsStateWithLifecycle()
     val activeWordIndex by viewModel.activeWordIndex.collectAsStateWithLifecycle()
+    val surahDownloadConfirm by viewModel.surahDownloadConfirm.collectAsStateWithLifecycle()
     val tafsirState by viewModel.tafsirState.collectAsStateWithLifecycle()
     val azkarState by viewModel.azkarState.collectAsStateWithLifecycle()
     val favoriteAzkarIds by viewModel.favoriteAzkarIds.collectAsStateWithLifecycle()
@@ -281,6 +283,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                             quranState.downloadedSurahAudioKeys.contains(miniPlayerAudioKey)
                         val isMiniPlayerDownloading = miniPlayerAudioKey != null &&
                             quranState.downloadingSurahAudioKeys.contains(miniPlayerAudioKey)
+                        val miniPlayerDownloadProgress = miniPlayerAudioKey?.let {
+                            quranState.downloadingSurahAudioProgress[it]
+                        }
                         if (!useNavigationRail) {
                             Column(
                                 modifier = Modifier
@@ -299,7 +304,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                         onOpenReciterLibrary = viewModel::openReciterLibrary,
                                         onDismiss = viewModel::dismissMiniPlayer,
                                         isCurrentSurahDownloaded = isMiniPlayerDownloaded,
-                                        isCurrentSurahDownloading = isMiniPlayerDownloading
+                                        isCurrentSurahDownloading = isMiniPlayerDownloading,
+                                        downloadProgress = miniPlayerDownloadProgress
                                     )
                                 }
                                 NavigationBar(
@@ -354,7 +360,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onDismiss = viewModel::dismissMiniPlayer,
                                     modifier = Modifier.widthIn(max = 620.dp),
                                     isCurrentSurahDownloaded = isMiniPlayerDownloaded,
-                                    isCurrentSurahDownloading = isMiniPlayerDownloading
+                                    isCurrentSurahDownloading = isMiniPlayerDownloading,
+                                    downloadProgress = miniPlayerDownloadProgress
                                 )
                             }
                         }
@@ -713,6 +720,14 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                 AboutCopyrightModal(
                     onClose = viewModel::closeAboutCopyright,
                     onShowToast = viewModel::emitToast
+                )
+            }
+
+            surahDownloadConfirm?.let { confirmState ->
+                SurahDownloadConfirmDialog(
+                    state = confirmState,
+                    onConfirm = viewModel::confirmSurahDownload,
+                    onDismiss = viewModel::dismissSurahDownloadConfirm
                 )
             }
 

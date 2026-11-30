@@ -83,6 +83,7 @@ import com.example.data.repository.PrayerAlertRepository
 import com.example.data.repository.QuranTimingRepository
 import com.example.ui.components.AppUpdateDialogStage
 import com.example.ui.components.AppUpdateUiState
+import com.example.ui.components.SurahDownloadConfirmState
 import com.example.update.AppUpdateManager
 import com.example.update.UpdateCheckOutcome
 import com.example.data.repository.ReciterRepository
@@ -148,7 +149,8 @@ data class QuranUiState(
     val mushafError: String? = null,
     val isMushafCachedOffline: Boolean = false,
     val downloadedSurahAudioKeys: Set<String> = emptySet(),
-    val downloadingSurahAudioKeys: Set<String> = emptySet()
+    val downloadingSurahAudioKeys: Set<String> = emptySet(),
+    val downloadingSurahAudioProgress: Map<String, Float> = emptyMap()
 )
 
 data class TafsirUiState(
@@ -317,6 +319,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     ) { surahWordIdx, ayahSt ->
         if (ayahSt.isPlaying || ayahSt.isBuffering) ayahSt.activeWordIndex else surahWordIdx
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _surahDownloadConfirm = MutableStateFlow<SurahDownloadConfirmState?>(null)
+    val surahDownloadConfirm: StateFlow<SurahDownloadConfirmState?> = _surahDownloadConfirm.asStateFlow()
+    private var surahSizeProbeJob: Job? = null
 
     private val _defaultMuezzinId = MutableStateFlow(
         PrayerScheduleStore.getDefaultMuezzinId(application.applicationContext)
@@ -1022,8 +1028,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleDarkMode() {
+        val nextDark = !darkMode.value
         viewModelScope.launch {
-            prefs.setDarkMode(!darkMode.value)
+            prefs.setDarkMode(nextDark)
+            prefs.setMushafPaperTheme(if (nextDark) MushafPaperTheme.NIGHT else MushafPaperTheme.CREAM)
         }
     }
 
@@ -2748,12 +2756,28 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadCurrentSurahMp3() {
         val state = audioState.value
-        val surahNum = state.loadedSurahNumber ?: _quranState.value.activeSurah?.number ?: return
-        val surahName = state.loadedSurahName.ifBlank { resolveSurahName(surahNum) }
+        val qState = _quranState.value
+        val pageSurahNum = qState.mushafPages
+            .getOrNull((qState.currentMushafPage - 1).coerceAtLeast(0))
+            ?.primarySurahNumber
+        val surahNum = if (qState.isMushafOpen) {
+            pageSurahNum ?: state.loadedSurahNumber ?: qState.activeSurah?.number ?: return
+        } else {
+            state.loadedSurahNumber ?: qState.activeSurah?.number ?: pageSurahNum ?: return
+        }
+        val surahName = if (state.loadedSurahNumber == surahNum && state.loadedSurahName.isNotBlank()) {
+            state.loadedSurahName
+        } else {
+            resolveSurahName(surahNum)
+        }
         val reciter = state.selectedReciter
-        val remoteUrl = state.activeStreamUrl?.takeIf {
-            it.startsWith("http://") || it.startsWith("https://")
-        } ?: reciter.buildPrimaryAudioUrl(surahNum)
+        val remoteUrl = if (state.loadedSurahNumber == surahNum) {
+            state.activeStreamUrl?.takeIf {
+                it.startsWith("http://") || it.startsWith("https://")
+            } ?: reciter.buildPrimaryAudioUrl(surahNum)
+        } else {
+            reciter.buildPrimaryAudioUrl(surahNum)
+        }
         val downloadKey = PersistentOfflineStorage.surahAudioKey(reciter.id, surahNum)
         val appCtx = getApplication<Application>().applicationContext
 
@@ -2775,17 +2799,105 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            // Show confirmation modal immediately while probing exact Content-Length via HTTP HEAD
+            _surahDownloadConfirm.value = SurahDownloadConfirmState(
+                surahNumber = surahNum,
+                surahName = surahName,
+                reciter = reciter,
+                streamUrl = remoteUrl,
+                isFetchingSize = true,
+                formattedSize = null,
+                isEstimatedSize = false
+            )
+
+            surahSizeProbeJob?.cancel()
+            surahSizeProbeJob = viewModelScope.launch {
+                val exactBytes = PersistentOfflineStorage.fetchRemoteFileSizeBytes(remoteUrl)
+                val formatted: String
+                val estimated: Boolean
+                if (exactBytes != null && exactBytes > 0L) {
+                    formatted = PersistentOfflineStorage.formatFileSizeMb(exactBytes)
+                    estimated = false
+                } else {
+                    val ayahCount = _quranState.value.surahs
+                        .find { it.number == surahNum }
+                        ?.numberOfAyahs
+                        ?: OfflineIslamicData.fallbackSurahs.find { it.number == surahNum }?.numberOfAyahs
+                        ?: 20
+                    val estBytes = PersistentOfflineStorage.estimateSurahSizeBytes(ayahCount)
+                    formatted = PersistentOfflineStorage.formatFileSizeMb(estBytes)
+                    estimated = true
+                }
+                _surahDownloadConfirm.update { current ->
+                    if (current != null &&
+                        current.surahNumber == surahNum &&
+                        current.reciter.id == reciter.id
+                    ) {
+                        current.copy(
+                            isFetchingSize = false,
+                            formattedSize = formatted,
+                            isEstimatedSize = estimated
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissSurahDownloadConfirm() {
+        surahSizeProbeJob?.cancel()
+        surahSizeProbeJob = null
+        _surahDownloadConfirm.value = null
+    }
+
+    fun confirmSurahDownload() {
+        val pending = _surahDownloadConfirm.value ?: return
+        surahSizeProbeJob?.cancel()
+        surahSizeProbeJob = null
+        _surahDownloadConfirm.value = null
+
+        val surahNum = pending.surahNumber
+        val surahName = pending.surahName
+        val reciter = pending.reciter
+        val remoteUrl = pending.streamUrl
+        val downloadKey = PersistentOfflineStorage.surahAudioKey(reciter.id, surahNum)
+        val appCtx = getApplication<Application>().applicationContext
+
+        if (activeSurahAudioDownloads.contains(downloadKey)) {
+            emitToast("جاري تحميل $surahName حالياً...")
+            return
+        }
+
+        viewModelScope.launch {
             activeSurahAudioDownloads.add(downloadKey)
-            _quranState.update { it.copy(downloadingSurahAudioKeys = it.downloadingSurahAudioKeys + downloadKey) }
+            _quranState.update {
+                it.copy(
+                    downloadingSurahAudioKeys = it.downloadingSurahAudioKeys + downloadKey,
+                    downloadingSurahAudioProgress = it.downloadingSurahAudioProgress + (downloadKey to 0f)
+                )
+            }
             emitToast("جاري حفظ $surahName أوفلاين (${reciter.arabicName})...")
             try {
                 val result = PersistentOfflineStorage.downloadSurahAudioOffline(
                     context = appCtx,
                     reciterId = reciter.id,
                     surahNumber = surahNum,
-                    streamUrl = remoteUrl
+                    streamUrl = remoteUrl,
+                    onProgress = { progress ->
+                        _quranState.update { cur ->
+                            cur.copy(
+                                downloadingSurahAudioProgress = cur.downloadingSurahAudioProgress + (downloadKey to progress)
+                            )
+                        }
+                    }
                 )
                 result.onSuccess {
+                    // Pre-cache official recitation timings so offline playback also highlights & turns pages automatically
+                    withContext(Dispatchers.IO) {
+                        runCatching { QuranTimingRepository.fetchSurahTimings(appCtx, reciter, surahNum) }
+                    }
                     val diskKeys = withContext(Dispatchers.IO) {
                         PersistentOfflineStorage.getDownloadedSurahKeys(appCtx)
                     }
@@ -2796,7 +2908,12 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 activeSurahAudioDownloads.remove(downloadKey)
-                _quranState.update { it.copy(downloadingSurahAudioKeys = it.downloadingSurahAudioKeys - downloadKey) }
+                _quranState.update {
+                    it.copy(
+                        downloadingSurahAudioKeys = it.downloadingSurahAudioKeys - downloadKey,
+                        downloadingSurahAudioProgress = it.downloadingSurahAudioProgress - downloadKey
+                    )
+                }
             }
         }
     }

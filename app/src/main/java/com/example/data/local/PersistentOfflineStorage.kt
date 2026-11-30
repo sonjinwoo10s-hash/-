@@ -113,15 +113,88 @@ object PersistentOfflineStorage {
             .toSet()
     }
 
+    private val headClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /**
+     * Fetches the exact remote audio file size via HTTP `HEAD` (`Content-Length` header).
+     * Falls back to a lightweight 1-byte `Range` probe (`Content-Range: bytes 0-0/TOTAL`)
+     * if the CDN omits `Content-Length` on `HEAD` requests.
+     */
+    suspend fun fetchRemoteFileSizeBytes(streamUrl: String): Long? = withContext(Dispatchers.IO) {
+        runCatching {
+            val headReq = Request.Builder()
+                .url(streamUrl)
+                .head()
+                .header("Accept-Encoding", "identity")
+                .build()
+            headClient.newCall(headReq).execute().use { response ->
+                if (response.isSuccessful) {
+                    val headerLen = response.header("Content-Length")?.trim()?.toLongOrNull()
+                    if (headerLen != null && headerLen > 0L) {
+                        return@withContext headerLen
+                    }
+                    val bodyLen = response.body?.contentLength() ?: -1L
+                    if (bodyLen > 0L) {
+                        return@withContext bodyLen
+                    }
+                }
+            }
+
+            // Secondary lightweight 1-byte Range probe if server omits Content-Length on HEAD
+            val rangeReq = Request.Builder()
+                .url(streamUrl)
+                .get()
+                .header("Range", "bytes=0-0")
+                .header("Accept-Encoding", "identity")
+                .build()
+            headClient.newCall(rangeReq).execute().use { response ->
+                val contentRange = response.header("Content-Range")
+                val totalFromRange = contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()
+                if (totalFromRange != null && totalFromRange > 0L) {
+                    return@withContext totalFromRange
+                }
+                val contentLen = response.header("Content-Length")?.trim()?.toLongOrNull()
+                if (contentLen != null && contentLen > 1L) {
+                    return@withContext contentLen
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    fun formatFileSizeMb(bytes: Long): String {
+        val mb = bytes.toDouble() / (1024.0 * 1024.0)
+        return if (mb >= 0.1) {
+            String.format(java.util.Locale.US, "%.1f MB", mb)
+        } else {
+            String.format(java.util.Locale.US, "%.2f MB", mb.coerceAtLeast(0.05))
+        }
+    }
+
+    fun estimateSurahSizeBytes(ayahCount: Int): Long {
+        val safeAyahs = ayahCount.coerceAtLeast(3)
+        // Average 128kbps recitation is ~110 KB per ayah
+        return safeAyahs.toLong() * 112_000L
+    }
+
     /**
      * Streams a Surah MP3 directly to `filesDir/offline_quran/audio/` using a fixed 8KB buffer
-     * (never loading the MP3 into RAM) with atomic `.tmp` swap.
+     * (never loading the MP3 into RAM) with atomic `.tmp` swap and live progress reporting.
      */
     suspend fun downloadSurahAudioOffline(
         context: Context,
         reciterId: String,
         surahNumber: Int,
-        streamUrl: String
+        streamUrl: String,
+        onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
         val target = getOfflineSurahAudioFile(context, reciterId, surahNumber)
         val tmp = File(target.parentFile, "${target.name}.tmp")
@@ -136,7 +209,9 @@ object PersistentOfflineStorage {
                     return@withContext Result.failure(IOException("HTTP ${response.code}"))
                 }
                 val body = response.body ?: return@withContext Result.failure(IOException("استجابة فارغة"))
+                val expectedBytes = body.contentLength()
                 var totalBytes = 0L
+                var lastReportedPct = -1
                 BufferedInputStream(body.byteStream(), 8 * 1024).use { input ->
                     BufferedOutputStream(FileOutputStream(tmp), 8 * 1024).use { output ->
                         val buffer = ByteArray(8 * 1024)
@@ -145,6 +220,13 @@ object PersistentOfflineStorage {
                             if (read == -1) break
                             output.write(buffer, 0, read)
                             totalBytes += read
+                            if (expectedBytes > 0L) {
+                                val pct = ((totalBytes * 100L) / expectedBytes).toInt().coerceIn(0, 100)
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
+                                    onProgress(pct / 100f)
+                                }
+                            }
                         }
                         output.flush()
                     }
@@ -153,6 +235,7 @@ object PersistentOfflineStorage {
                     tmp.delete()
                     return@withContext Result.failure(IOException("الملف الصوتي غير مكتمل"))
                 }
+                onProgress(1f)
             }
 
             if (target.exists()) target.delete()
