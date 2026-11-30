@@ -47,6 +47,7 @@ import com.example.data.model.FajrAlarmSettings
 import com.example.data.model.FajrTimeCalculator
 import com.example.data.model.HadithBookCollection
 import com.example.data.model.HadithChapters
+import com.example.data.model.HisnCategory
 import com.example.data.model.LibraryHadith
 import com.example.data.model.MoshafOption
 import com.example.data.model.MuezzinAudioOverride
@@ -163,7 +164,9 @@ data class TafsirUiState(
 
 data class AzkarUiState(
     val subTabIndex: Int = 0, // 0 = حصن المسلم, 1 = المفضلة, 2 = السبحة
-    val selectedCategory: String = "أذكار الصباح",
+    val selectedCategory: String = OfflineAdhkarRepository.MORNING_TITLE,
+    val openCategoryKey: String? = null,
+    val hisnCategories: List<HisnCategory> = emptyList(),
     val categories: Map<String, List<ZikrItem>> = emptyMap(),
     val categoryNames: List<String> = emptyList(),
     val isLoading: Boolean = false,
@@ -177,6 +180,8 @@ data class AzkarUiState(
         get() = manualPostPrayerModeOverride ?: autoDetectedPostPrayerMode
     val isPostPrayerModeAuto: Boolean
         get() = manualPostPrayerModeOverride == null
+    val openCategory: HisnCategory?
+        get() = openCategoryKey?.let { key -> hisnCategories.firstOrNull { it.key == key } }
 }
 
 data class HadithUiState(
@@ -262,6 +267,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val favoriteAzkarIds: StateFlow<Set<String>> = prefs.favoriteAzkarIdsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
+    )
+
+    val favoriteAzkarCategoryKeys: StateFlow<Set<String>> = prefs.favoriteAzkarCategoryKeysFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
     )
 
@@ -909,7 +918,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onAzkarTabOpened() {
         val detectedMode = OfflineAdhkarRepository.detectPostPrayerMode(currentTimings24)
-        if (_azkarState.value.categories.isNotEmpty() || azkarLoadJob?.isActive == true) {
+        if (_azkarState.value.hisnCategories.isNotEmpty() || azkarLoadJob?.isActive == true) {
             updateAutoDetectedPostPrayerMode(detectedMode)
             return
         }
@@ -921,30 +930,40 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         azkarLoadJob = viewModelScope.launch {
-            val loadedCategories = OfflineAdhkarRepository.loadCategories(appCtx)
+            val loadedHisnCategories = OfflineAdhkarRepository.loadHisnCategories(appCtx)
             val savedAzkar = prefs.getAzkarRemaining(todayKey())
             val effectiveMode = _azkarState.value.manualPostPrayerModeOverride ?: detectedMode
-            val defaults = loadedCategories.values.flatten().associate { item ->
-                val targetCount = item.effectiveCountForMode(effectiveMode)
-                val saved = savedAzkar[item.id]
-                val resolved = when {
-                    saved == null -> targetCount
-                    item.fajrMaghribCount != null -> saved.coerceIn(0, targetCount)
-                    else -> saved
+            val loadedMap = LinkedHashMap<String, List<ZikrItem>>(loadedHisnCategories.size)
+            val defaults = HashMap<String, Int>(512)
+            for (cat in loadedHisnCategories) {
+                loadedMap[cat.title] = cat.items
+                for (item in cat.items) {
+                    val targetCount = item.effectiveCountForMode(effectiveMode)
+                    val saved = savedAzkar[item.id]
+                    val resolved = when {
+                        saved == null -> targetCount
+                        item.fajrMaghribCount != null -> saved.coerceIn(0, targetCount)
+                        else -> saved.coerceIn(0, targetCount)
+                    }
+                    defaults[item.id] = resolved
                 }
-                item.id to resolved
             }
-            val names = loadedCategories.keys.toList()
+            val names = loadedHisnCategories.map { it.title }
             _azkarState.update { state ->
-                val activeCat = if (loadedCategories.containsKey(state.selectedCategory)) {
+                val activeCat = if (loadedMap.containsKey(state.selectedCategory)) {
                     state.selectedCategory
                 } else {
                     names.firstOrNull() ?: state.selectedCategory
                 }
+                val validOpenKey = state.openCategoryKey?.takeIf { key ->
+                    loadedHisnCategories.any { it.key == key }
+                }
                 state.copy(
-                    categories = loadedCategories,
+                    hisnCategories = loadedHisnCategories,
+                    categories = loadedMap,
                     categoryNames = names,
                     selectedCategory = activeCat,
+                    openCategoryKey = validOpenKey,
                     remainingCounts = defaults,
                     autoDetectedPostPrayerMode = detectedMode,
                     isLoading = false
@@ -956,11 +975,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private fun releaseAzkarMemory() {
         azkarLoadJob?.cancel()
         azkarLoadJob = null
-        OfflineAdhkarRepository.clearMemoryCache()
+        // Keep OfflineAdhkarRepository's lightweight parsed cache (~150KB source) in memory
+        // so returning to the Adhkar tab is instantaneous while resetting transient UI state.
         _azkarState.update {
             it.copy(
-                categories = emptyMap(),
-                categoryNames = emptyList(),
+                openCategoryKey = null,
                 isLoading = false
             )
         }
@@ -2793,11 +2812,43 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     // =========================================================================
 
     fun selectAzkarSubTab(index: Int) {
-        _azkarState.update { it.copy(subTabIndex = index.coerceIn(0, 2)) }
+        val coerced = index.coerceIn(0, 2)
+        _azkarState.update {
+            it.copy(
+                subTabIndex = coerced,
+                openCategoryKey = if (coerced != 0) null else it.openCategoryKey
+            )
+        }
     }
 
     fun selectAzkarCategory(category: String) {
-        _azkarState.update { it.copy(selectedCategory = category, subTabIndex = 0) }
+        val matched = _azkarState.value.hisnCategories.firstOrNull {
+            it.title == category || it.key == category
+        }
+        _azkarState.update {
+            it.copy(
+                selectedCategory = matched?.title ?: category,
+                openCategoryKey = matched?.key,
+                subTabIndex = 0
+            )
+        }
+    }
+
+    fun openHisnCategory(categoryKey: String) {
+        val matched = _azkarState.value.hisnCategories.firstOrNull {
+            it.key == categoryKey || it.title == categoryKey
+        } ?: return
+        _azkarState.update {
+            it.copy(
+                selectedCategory = matched.title,
+                openCategoryKey = matched.key,
+                subTabIndex = 0
+            )
+        }
+    }
+
+    fun closeHisnCategory() {
+        _azkarState.update { it.copy(openCategoryKey = null) }
     }
 
     fun updateAzkarSearch(query: String) {
@@ -2823,8 +2874,28 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             prefs.saveFavoriteAzkarIds(updated)
         }
         emitToast(
-            if (added) "تمت الإضافة إلى مفضلة حصن المسلم"
-            else "تمت الإزالة من المفضلة"
+            if (added) "تمت إضافة الذكر إلى المفضلة"
+            else "تمت إزالة الذكر من المفضلة"
+        )
+    }
+
+    fun toggleFavoriteAzkarCategory(categoryKey: String) {
+        if (categoryKey.isBlank()) return
+        val current = favoriteAzkarCategoryKeys.value
+        val updated = current.toMutableSet()
+        val added = if (updated.contains(categoryKey)) {
+            updated.remove(categoryKey)
+            false
+        } else {
+            updated.add(categoryKey)
+            true
+        }
+        viewModelScope.launch {
+            prefs.saveFavoriteAzkarCategoryKeys(updated)
+        }
+        emitToast(
+            if (added) "تم حفظ الباب في المفضلة"
+            else "تمت إزالة الباب من المفضلة"
         )
     }
 
@@ -2889,9 +2960,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         previousMode: PostPrayerMode,
         nextMode: PostPrayerMode
     ): Map<String, Int> {
-        val postPrayerItems = state.categories[OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME]
+        val postPrayerCategory = state.hisnCategories.firstOrNull { it.isPostPrayer }
             ?: return state.remainingCounts
-        val dynamicItems = postPrayerItems.filter { it.fajrMaghribCount != null }
+        val dynamicItems = postPrayerCategory.items.filter { it.fajrMaghribCount != null }
         if (dynamicItems.isEmpty()) return state.remainingCounts
 
         val updated = state.remainingCounts.toMutableMap()
@@ -2911,7 +2982,8 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     fun decrementZikr(zikrId: String) {
         val state = _azkarState.value
         val currentMap = state.remainingCounts
-        val targetItem = state.categories.values.flatten()
+        val targetItem = state.hisnCategories.asSequence()
+            .flatMap { it.items.asSequence() }
             .firstOrNull { it.id == zikrId } ?: return
         val fallbackCount = targetItem.effectiveCountForMode(state.activePostPrayerMode)
         val rem = currentMap[zikrId] ?: fallbackCount
@@ -2927,7 +2999,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetSingleZikr(zikrId: String) {
         val state = _azkarState.value
-        val targetItem = state.categories.values.flatten().firstOrNull { it.id == zikrId }
+        val targetItem = state.hisnCategories.asSequence()
+            .flatMap { it.items.asSequence() }
+            .firstOrNull { it.id == zikrId }
             ?: OfflineIslamicData.azkarCategories.values.flatten().firstOrNull { it.id == zikrId }
             ?: return
         val effectiveCount = targetItem.effectiveCountForMode(state.activePostPrayerMode)
@@ -2941,19 +3015,15 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetCurrentAzkarCategory() {
         val state = _azkarState.value
-        val category = state.selectedCategory
-        val rawItems = state.categories[category]
-            ?: OfflineIslamicData.azkarCategories[category].orEmpty()
-        val items = if (category == OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME) {
-            OfflineAdhkarRepository.resolvePostPrayerItems(rawItems, state.activePostPrayerMode)
-        } else {
-            rawItems
-        }
+        val targetCategory = state.openCategory
+            ?: state.hisnCategories.firstOrNull { it.title == state.selectedCategory }
+            ?: return
+        val items = OfflineAdhkarRepository.resolveCategoryItems(targetCategory, state.activePostPrayerMode)
         val updated = state.remainingCounts.toMutableMap()
         items.forEach { updated[it.id] = it.requiredCount }
         _azkarState.update { it.copy(remainingCounts = updated) }
         viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), updated) }
-        emitToast("تم تصفير $category")
+        emitToast("تمت إعادة العداد لـ ${targetCategory.title}")
     }
 
     fun resetFavoriteAzkar() {
@@ -2961,14 +3031,14 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         if (favIds.isEmpty()) return
         val state = _azkarState.value
         val activeMode = state.activePostPrayerMode
-        val allItems = state.categories.values.flatten()
         val updated = state.remainingCounts.toMutableMap()
-        allItems.filter { it.id in favIds }.forEach {
-            updated[it.id] = it.effectiveCountForMode(activeMode)
-        }
+        state.hisnCategories.asSequence()
+            .flatMap { it.items.asSequence() }
+            .filter { it.id in favIds }
+            .forEach { updated[it.id] = it.effectiveCountForMode(activeMode) }
         _azkarState.update { it.copy(remainingCounts = updated) }
         viewModelScope.launch { prefs.saveAzkarRemaining(todayKey(), updated) }
-        emitToast("تم تصفير عداد الأذكار المفضلة")
+        emitToast("تمت إعادة عداد الأذكار المفضلة")
     }
 
     fun incrementTasbih() {

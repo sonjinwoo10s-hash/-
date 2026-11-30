@@ -33,10 +33,19 @@
     <string name="prayer_isha">العشاء</string>
     <string name="hisn_al_muslim_title">حصن المسلم</string>
     <string name="hisn_al_muslim_subtitle">أذكار وأدعية صحيحة من الكتاب والسنة</string>
-    <string name="hisn_search_hint">ابحث في أذكار وأدعية حصن المسلم...</string>
+    <string name="hisn_search_hint">ابحث في أبواب ونصوص حصن المسلم...</string>
     <string name="hisn_favorites_tab">المفضلة</string>
     <string name="hisn_favorites_search_hint">ابحث في أذكارك المفضلة...</string>
     <string name="hisn_tasbih_tab">السبحة</string>
     <string name="hisn_bookmark_add">إضافة الذكر إلى المفضلة</string>
     <string name="hisn_bookmark_remove">إزالة الذكر من المفضلة</string>
+    <string name="hisn_category_bookmark_add">حفظ الباب في المفضلة</string>
+    <string name="hisn_category_bookmark_remove">إزالة الباب من المفضلة</string>
+    <string name="hisn_reset_counter">إعادة العداد</string>
+    <string name="hisn_reader_back">العودة إلى أبواب الأذكار</string>
+    <string name="hisn_quick_morning">أذكار الصباح</string>
+    <string name="hisn_quick_evening">أذكار المساء</string>
+    <string name="hisn_quick_sleep">أذكار النوم</string>
+    <string name="hisn_quick_wakeup">أذكار الاستيقاظ</string>
+    <string name="hisn_quick_post_prayer">أذكار بعد السلام من الصلاة المفروضة</string>
 </resources>

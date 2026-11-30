@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,8 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,10 +30,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.HisnCategory
 import com.example.data.model.PostPrayerMode
 import com.example.data.model.TasbihState
 import com.example.data.model.ZikrItem
@@ -68,9 +65,12 @@ fun AzkarScreen(
     state: AzkarUiState,
     tasbihState: TasbihState,
     favoriteAzkarIds: Set<String>,
+    favoriteCategoryKeys: Set<String>,
     azkarFontSizeSp: Float,
     onSelectSubTab: (Int) -> Unit,
-    onSelectCategory: (String) -> Unit,
+    onOpenCategory: (String) -> Unit,
+    onCloseCategory: () -> Unit,
+    onToggleFavoriteCategory: (String) -> Unit,
     onSelectPostPrayerMode: (PostPrayerMode?) -> Unit,
     onSearchChange: (String) -> Unit,
     onFavoritesSearchChange: (String) -> Unit,
@@ -89,12 +89,40 @@ fun AzkarScreen(
 ) {
     val islamic = LocalIslamicColors.current
 
-    val allItems = remember(state.categories) {
-        state.categories.values.flatten()
+    // Dedicated Interactive Dhikr Reader Screen when a category is opened
+    val openCategory = state.openCategory
+    if (state.subTabIndex == 0 && openCategory != null) {
+        HisnDhikrReaderScreen(
+            category = openCategory,
+            remainingCounts = state.remainingCounts,
+            favoriteAzkarIds = favoriteAzkarIds,
+            isCategoryBookmarked = openCategory.key in favoriteCategoryKeys,
+            fontSizeSp = azkarFontSizeSp,
+            activePostPrayerMode = state.activePostPrayerMode,
+            isPostPrayerModeAuto = state.isPostPrayerModeAuto,
+            onBack = onCloseCategory,
+            onToggleCategoryBookmark = { onToggleFavoriteCategory(openCategory.key) },
+            onSelectPostPrayerMode = onSelectPostPrayerMode,
+            onFontSizeChange = onFontSizeChange,
+            onDecrementZikr = onDecrementZikr,
+            onResetSingleZikr = onResetSingleZikr,
+            onResetCategory = onResetCategory,
+            onToggleFavoriteZikr = onToggleFavorite,
+            onShowToast = onShowToast
+        )
+        return
+    }
+
+    val allItems = remember(state.hisnCategories) {
+        state.hisnCategories.flatMap { it.items }
     }
     val favoriteItems = remember(allItems, favoriteAzkarIds) {
         allItems.filter { it.id in favoriteAzkarIds }
     }
+    val favoriteCategories = remember(state.hisnCategories, favoriteCategoryKeys) {
+        state.hisnCategories.filter { it.key in favoriteCategoryKeys }
+    }
+    val totalFavoritesBadge = favoriteItems.size + favoriteCategories.size
 
     // Smooth back handling within Hisn Al-Muslim search & sub-tabs
     if (state.subTabIndex == 0 && state.searchQuery.isNotBlank()) {
@@ -113,10 +141,10 @@ fun AzkarScreen(
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Distinctive Hisn Al-Muslim Emerald & Gold Banner
         HisnAlMuslimHeroBanner(
+            categoriesCount = state.hisnCategories.size,
             totalCount = allItems.size,
-            favoritesCount = favoriteItems.size,
+            favoritesCount = totalFavoritesBadge,
             onOpenFavorites = { onSelectSubTab(1) }
         )
 
@@ -145,7 +173,7 @@ fun AzkarScreen(
                 )
                 SubTabButton(
                     label = stringResource(R.string.hisn_favorites_tab),
-                    badgeCount = favoriteItems.size,
+                    badgeCount = totalFavoritesBadge,
                     selected = state.subTabIndex == 1,
                     modifier = Modifier
                         .weight(1f)
@@ -166,35 +194,36 @@ fun AzkarScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         when (state.subTabIndex) {
-            0 -> HisnAlMuslimSubView(
+            0 -> CategorizedAdhkarHomeSubView(
                 state = state,
                 allItems = allItems,
                 favoriteAzkarIds = favoriteAzkarIds,
+                favoriteCategoryKeys = favoriteCategoryKeys,
+                favoritesCount = totalFavoritesBadge,
                 fontSizeSp = azkarFontSizeSp,
-                onSelectCategory = onSelectCategory,
-                onSelectPostPrayerMode = onSelectPostPrayerMode,
+                onOpenCategory = onOpenCategory,
+                onOpenFavorites = { onSelectSubTab(1) },
+                onToggleFavoriteCategory = onToggleFavoriteCategory,
                 onSearchChange = onSearchChange,
-                onToggleFavorite = onToggleFavorite,
-                onFontSizeChange = onFontSizeChange,
+                onToggleFavoriteZikr = onToggleFavorite,
                 onDecrementZikr = onDecrementZikr,
                 onResetSingleZikr = onResetSingleZikr,
-                onResetCategory = onResetCategory,
                 onShowToast = onShowToast
             )
 
             1 -> FavoriteAzkarSubView(
                 state = state,
+                favoriteCategories = favoriteCategories,
                 favoriteItems = favoriteItems,
                 fontSizeSp = azkarFontSizeSp,
                 onSearchChange = onFavoritesSearchChange,
                 onToggleFavorite = onToggleFavorite,
+                onToggleFavoriteCategory = onToggleFavoriteCategory,
                 onFontSizeChange = onFontSizeChange,
                 onDecrementZikr = onDecrementZikr,
                 onResetSingleZikr = onResetSingleZikr,
                 onResetFavorites = onResetFavorites,
-                onOpenCategory = { cat ->
-                    onSelectCategory(cat)
-                },
+                onOpenCategory = onOpenCategory,
                 onBrowseAll = { onSelectSubTab(0) },
                 onShowToast = onShowToast
             )
@@ -271,66 +300,59 @@ private fun SubTabButton(
 }
 
 @Composable
-private fun HisnAlMuslimSubView(
+private fun CategorizedAdhkarHomeSubView(
     state: AzkarUiState,
     allItems: List<ZikrItem>,
     favoriteAzkarIds: Set<String>,
+    favoriteCategoryKeys: Set<String>,
+    favoritesCount: Int,
     fontSizeSp: Float,
-    onSelectCategory: (String) -> Unit,
-    onSelectPostPrayerMode: (PostPrayerMode?) -> Unit,
+    onOpenCategory: (String) -> Unit,
+    onOpenFavorites: () -> Unit,
+    onToggleFavoriteCategory: (String) -> Unit,
     onSearchChange: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    onFontSizeChange: (Float) -> Unit,
+    onToggleFavoriteZikr: (String) -> Unit,
     onDecrementZikr: (String) -> Unit,
     onResetSingleZikr: (String) -> Unit,
-    onResetCategory: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val islamic = LocalIslamicColors.current
     val context = LocalContext.current
     val view = LocalView.current
 
-    val categories = state.categoryNames.ifEmpty { state.categories.keys.toList() }
+    if (state.isLoading && state.hisnCategories.isEmpty()) {
+        ArabicSkeletonList(itemCount = 6)
+        return
+    }
+
     val queryTokens = remember(state.searchQuery) {
         OfflineAdhkarRepository.tokenizeQuery(state.searchQuery)
     }
     val isSearching = queryTokens.isNotEmpty()
-    val isPostPrayerCategory = state.selectedCategory == OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME
 
-    val displayedItems = remember(
-        state.categories,
-        state.selectedCategory,
-        state.activePostPrayerMode,
-        allItems,
-        queryTokens
-    ) {
-        if (queryTokens.isNotEmpty()) {
+    val matchingCategories = remember(state.hisnCategories, queryTokens) {
+        if (queryTokens.isEmpty()) {
+            state.hisnCategories
+        } else {
+            state.hisnCategories.filter { OfflineAdhkarRepository.matchesCategoryOrItems(it, queryTokens) }
+        }
+    }
+
+    val matchingItems = remember(allItems, queryTokens, state.activePostPrayerMode) {
+        if (queryTokens.isEmpty()) {
+            emptyList()
+        } else {
             allItems
                 .filter { OfflineAdhkarRepository.matchesQuery(it, queryTokens) }
+                .take(40)
                 .map { item ->
                     val eff = item.effectiveCountForMode(state.activePostPrayerMode)
                     if (eff == item.requiredCount) item else item.copy(requiredCount = eff)
                 }
-        } else {
-            val rawItems = state.categories[state.selectedCategory].orEmpty()
-            if (isPostPrayerCategory) {
-                OfflineAdhkarRepository.resolvePostPrayerItems(rawItems, state.activePostPrayerMode)
-            } else {
-                rawItems
-            }
         }
     }
 
-    val completedCount = displayedItems.count { (state.remainingCounts[it.id] ?: it.requiredCount) == 0 }
-    val completionFraction = if (displayedItems.isEmpty()) 0f else completedCount.toFloat() / displayedItems.size.toFloat()
-    val animatedFraction by animateFloatAsState(targetValue = completionFraction, label = "hisn_progress")
-
-    if (state.isLoading && allItems.isEmpty()) {
-        ArabicSkeletonList(itemCount = 4)
-        return
-    }
-
-    // Instant Diacritic-Insensitive Search Bar across all Hisn Al-Muslim chapters
+    // Real-time Arabic Search Bar (diacritic & alef/taa-marbuta normalized)
     HisnSearchBar(
         query = state.searchQuery,
         placeholder = stringResource(R.string.hisn_search_hint),
@@ -340,184 +362,187 @@ private fun HisnAlMuslimSubView(
 
     Spacer(modifier = Modifier.height(8.dp))
 
-    // Category Chips (hidden while actively searching so results fill the viewport)
-    if (!isSearching) {
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("hisn_category_row")
-        ) {
-            items(categories, key = { it }) { cat ->
-                val rawCatItems = state.categories[cat].orEmpty()
-                val count = if (cat == OfflineAdhkarRepository.POST_PRAYER_CATEGORY_NAME) {
-                    OfflineAdhkarRepository.resolvePostPrayerItems(rawCatItems, state.activePostPrayerMode).size
-                } else {
-                    rawCatItems.size
-                }
-                val selected = cat == state.selectedCategory
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectCategory(cat) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = hisnCategoryIcon(cat),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = {
-                        Text(
-                            text = if (count > 0) "$cat ($count)" else cat,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White,
-                        selectedLeadingIconColor = Color(0xFFF6DF99)
-                    ),
-                    modifier = Modifier.testTag("hisn_cat_$cat")
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Auto-detected Post-Prayer mode banner with manual toggle (الفجر / المغرب / باقي الصلوات)
-        if (isPostPrayerCategory) {
-            PostPrayerModeBanner(
-                activeMode = state.activePostPrayerMode,
-                isAutoMode = state.isPostPrayerModeAuto,
-                onSelectMode = onSelectPostPrayerMode
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-
-    // Progress / Search Result Bar + Font Stepper + Reset
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            shape = RoundedCornerShape(50),
-            color = islamic.emeraldSoft
-        ) {
-            Text(
-                text = if (isSearching) {
-                    "نتائج البحث: ${displayedItems.size} ذكراً"
-                } else {
-                    "$completedCount / ${displayedItems.size} مكتمل"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            HisnFontSizeStepper(
-                fontSizeSp = fontSizeSp,
-                onFontSizeChange = onFontSizeChange
-            )
-            if (!isSearching) {
-                MiniActionPill(
-                    icon = Icons.Default.Refresh,
-                    label = "تصفير",
-                    onClick = onResetCategory
-                )
-            }
-        }
-    }
-
-    if (!isSearching && displayedItems.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { animatedFraction },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(50)),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = islamic.emeraldSoft
-        )
-    }
+    // Horizontal Quick Access Chips Row
+    HisnQuickAccessChipsRow(
+        favoritesCount = favoritesCount,
+        onOpenCategory = onOpenCategory,
+        onOpenFavorites = onOpenFavorites
+    )
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    if (displayedItems.isEmpty()) {
+    if (isSearching && matchingCategories.isEmpty() && matchingItems.isEmpty()) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ArabicEmptyStateCard(
-                title = "لا توجد أذكار مطابقة لبحثك",
-                subtitle = "جرّب البحث بكلمة أخرى مثل: الصباح، الاستغفار، السفر، الصلاة، النوم أو الكرب.",
+                title = "لا توجد نتائج مطابقة لبحثك",
+                subtitle = "جرّب البحث بكلمة أخرى مثل: الصباح، النوم، السفر، الاستغفار، المسجد، المطر أو الكرب.",
                 icon = Icons.Default.SearchOff
             )
-            if (isSearching) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = { onSearchChange("") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("مسح البحث وعرض جميع الأبواب", fontWeight = FontWeight.Bold)
-                }
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { onSearchChange("") },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White
+                )
+            ) {
+                Text("مسح البحث وعرض جميع الأبواب", fontWeight = FontWeight.Bold)
             }
         }
-    } else {
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 22.dp),
-            modifier = Modifier.testTag("hisn_zikr_list")
-        ) {
-            items(displayedItems, key = { it.id }) { zikr ->
-                val remaining = state.remainingCounts[zikr.id] ?: zikr.requiredCount
-                val isFavorite = zikr.id in favoriteAzkarIds
-                HisnZikrInteractiveCard(
-                    zikr = zikr,
-                    remaining = remaining,
-                    isFavorite = isFavorite,
-                    fontSizeSp = fontSizeSp,
-                    showCategoryBadge = isSearching,
-                    onTap = {
-                        if (remaining > 0) {
-                            performKeyTapHaptic(view)
-                            onDecrementZikr(zikr.id)
-                        }
-                    },
-                    onToggleFavorite = {
+        return
+    }
+
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = Modifier.testTag("hisn_categories_list")
+    ) {
+        if (!isSearching) {
+            item(key = "all_chapters_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "أبواب حصن المسلم",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = islamic.emeraldSoft
+                    ) {
+                        Text(
+                            text = "${state.hisnCategories.size} باباً",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            itemsIndexed(state.hisnCategories, key = { _, cat -> cat.key }) { index, category ->
+                val resolvedItems = remember(category, state.activePostPrayerMode) {
+                    OfflineAdhkarRepository.resolveCategoryItems(category, state.activePostPrayerMode)
+                }
+                val completedCount = resolvedItems.count { item ->
+                    (state.remainingCounts[item.id] ?: item.requiredCount) == 0
+                }
+                HisnCategoryRowCard(
+                    indexNumber = index + 1,
+                    category = category,
+                    itemCount = resolvedItems.size,
+                    completedCount = completedCount,
+                    isBookmarked = category.key in favoriteCategoryKeys,
+                    onOpen = { onOpenCategory(category.key) },
+                    onToggleBookmark = {
                         performKeyTapHaptic(view)
-                        onToggleFavorite(zikr.id)
-                    },
-                    onResetSingle = {
-                        performKeyTapHaptic(view)
-                        onResetSingleZikr(zikr.id)
-                    },
-                    onCopy = {
-                        val copyPayload = buildZikrSharePayload(zikr)
-                        copyTextToClipboard(context, copyPayload)
-                        onShowToast("تم نسخ الذكر")
-                    },
-                    onShare = {
-                        sharePlainText(context, buildZikrSharePayload(zikr))
-                    },
-                    onCategoryClick = if (isSearching) {
-                        { cat ->
-                            onSearchChange("")
-                            onSelectCategory(cat)
-                        }
-                    } else null
+                        onToggleFavoriteCategory(category.key)
+                    }
                 )
+            }
+        } else {
+            // Search Results: Matching Categories + Direct Matching Adhkar
+            if (matchingCategories.isNotEmpty()) {
+                item(key = "search_categories_header") {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = islamic.emeraldSoft
+                    ) {
+                        Text(
+                            text = "الأبواب المطابقة (${matchingCategories.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                itemsIndexed(matchingCategories.take(20), key = { _, cat -> "search_cat_${cat.key}" }) { index, category ->
+                    val resolvedItems = remember(category, state.activePostPrayerMode) {
+                        OfflineAdhkarRepository.resolveCategoryItems(category, state.activePostPrayerMode)
+                    }
+                    val completedCount = resolvedItems.count { item ->
+                        (state.remainingCounts[item.id] ?: item.requiredCount) == 0
+                    }
+                    val titleMatched = OfflineAdhkarRepository.matchesCategoryTitle(category, queryTokens)
+                    HisnCategoryRowCard(
+                        indexNumber = index + 1,
+                        category = category,
+                        itemCount = resolvedItems.size,
+                        completedCount = completedCount,
+                        isBookmarked = category.key in favoriteCategoryKeys,
+                        matchReasonLabel = if (titleMatched) "مطابق في العنوان" else "مطابق في الذكر",
+                        onOpen = { onOpenCategory(category.key) },
+                        onToggleBookmark = {
+                            performKeyTapHaptic(view)
+                            onToggleFavoriteCategory(category.key)
+                        }
+                    )
+                }
+            }
+
+            if (matchingItems.isNotEmpty()) {
+                item(key = "search_items_header") {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = islamic.goldSoft
+                    ) {
+                        Text(
+                            text = "نصوص الأذكار المطابقة (${matchingItems.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = islamic.goldText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                items(matchingItems, key = { "search_item_${it.id}" }) { zikr ->
+                    val remaining = state.remainingCounts[zikr.id] ?: zikr.requiredCount
+                    HisnZikrInteractiveCard(
+                        zikr = zikr,
+                        remaining = remaining,
+                        isFavorite = zikr.id in favoriteAzkarIds,
+                        fontSizeSp = fontSizeSp,
+                        showCategoryBadge = true,
+                        onTap = {
+                            if (remaining > 0) {
+                                performKeyTapHaptic(view)
+                                onDecrementZikr(zikr.id)
+                            }
+                        },
+                        onToggleFavorite = {
+                            performKeyTapHaptic(view)
+                            onToggleFavoriteZikr(zikr.id)
+                        },
+                        onResetSingle = {
+                            performKeyTapHaptic(view)
+                            onResetSingleZikr(zikr.id)
+                        },
+                        onCopy = {
+                            copyTextToClipboard(context, buildZikrSharePayload(zikr))
+                            onShowToast("تم نسخ الذكر")
+                        },
+                        onShare = {
+                            sharePlainText(context, buildZikrSharePayload(zikr))
+                        },
+                        onCategoryClick = { catKey ->
+                            onSearchChange("")
+                            onOpenCategory(catKey)
+                        }
+                    )
+                }
             }
         }
     }
@@ -526,10 +551,12 @@ private fun HisnAlMuslimSubView(
 @Composable
 private fun FavoriteAzkarSubView(
     state: AzkarUiState,
+    favoriteCategories: List<HisnCategory>,
     favoriteItems: List<ZikrItem>,
     fontSizeSp: Float,
     onSearchChange: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onToggleFavoriteCategory: (String) -> Unit,
     onFontSizeChange: (Float) -> Unit,
     onDecrementZikr: (String) -> Unit,
     onResetSingleZikr: (String) -> Unit,
@@ -542,12 +569,12 @@ private fun FavoriteAzkarSubView(
     val context = LocalContext.current
     val view = LocalView.current
 
-    if (state.isLoading && state.categories.isEmpty()) {
+    if (state.isLoading && state.hisnCategories.isEmpty()) {
         ArabicSkeletonList(itemCount = 3)
         return
     }
 
-    if (favoriteItems.isEmpty()) {
+    if (favoriteItems.isEmpty() && favoriteCategories.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -555,8 +582,8 @@ private fun FavoriteAzkarSubView(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             ArabicEmptyStateCard(
-                title = "لا توجد أذكار في المفضلة بعد",
-                subtitle = "اضغط على أيقونة الحفظ في أي ذكر من حصن المسلم لإضافته هنا للوصول السريع اليومي.",
+                title = "لا توجد أبواب أو أذكار في المفضلة بعد",
+                subtitle = "اضغط على أيقونة الحفظ بجانب أي باب أو ذكر في حصن المسلم لإضافته هنا للوصول السريع اليومي.",
                 icon = Icons.Default.BookmarkBorder
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -571,7 +598,7 @@ private fun FavoriteAzkarSubView(
             ) {
                 Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("تصفح أذكار حصن المسلم", fontWeight = FontWeight.Bold)
+                Text("تصفح أبواب حصن المسلم", fontWeight = FontWeight.Bold)
             }
         }
         return
@@ -579,6 +606,10 @@ private fun FavoriteAzkarSubView(
 
     val queryTokens = remember(state.favoritesSearchQuery) {
         OfflineAdhkarRepository.tokenizeQuery(state.favoritesSearchQuery)
+    }
+    val filteredFavCategories = remember(favoriteCategories, queryTokens) {
+        if (queryTokens.isEmpty()) favoriteCategories
+        else favoriteCategories.filter { OfflineAdhkarRepository.matchesCategoryOrItems(it, queryTokens) }
     }
     val filteredFavorites = remember(favoriteItems, queryTokens, state.activePostPrayerMode) {
         val base = if (queryTokens.isEmpty()) favoriteItems
@@ -620,7 +651,11 @@ private fun FavoriteAzkarSubView(
                     modifier = Modifier.size(14.dp)
                 )
                 Text(
-                    text = "$completedCount / ${filteredFavorites.size} مكتمل",
+                    text = if (filteredFavorites.isNotEmpty()) {
+                        "$completedCount / ${filteredFavorites.size} ذكر مكتمل"
+                    } else {
+                        "${filteredFavCategories.size} أبواب محفوظة"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = islamic.goldText
@@ -628,84 +663,113 @@ private fun FavoriteAzkarSubView(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            HisnFontSizeStepper(
-                fontSizeSp = fontSizeSp,
-                onFontSizeChange = onFontSizeChange
-            )
-            MiniActionPill(
-                icon = Icons.Default.Refresh,
-                label = "تصفير",
-                onClick = onResetFavorites
-            )
+        if (filteredFavorites.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HisnFontSizeStepper(
+                    fontSizeSp = fontSizeSp,
+                    onFontSizeChange = onFontSizeChange
+                )
+                MiniActionPill(
+                    icon = Icons.Default.Refresh,
+                    label = stringResource(R.string.hisn_reset_counter),
+                    onClick = onResetFavorites
+                )
+            }
         }
     }
 
     Spacer(modifier = Modifier.height(10.dp))
 
-    if (filteredFavorites.isEmpty()) {
+    if (filteredFavCategories.isEmpty() && filteredFavorites.isEmpty()) {
         ArabicEmptyStateCard(
             title = "لا توجد نتائج في المفضلة",
-            subtitle = "جرّب البحث بكلمة أخرى أو امسح مربع البحث لعرض جميع الأذكار المحفوظة.",
+            subtitle = "جرّب البحث بكلمة أخرى أو امسح مربع البحث لعرض جميع الأبواب والأذكار المحفوظة.",
             icon = Icons.Default.SearchOff
         )
     } else {
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 22.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier.testTag("hisn_favorites_list")
         ) {
-            items(filteredFavorites, key = { it.id }) { zikr ->
-                val remaining = state.remainingCounts[zikr.id] ?: zikr.requiredCount
-                HisnZikrInteractiveCard(
-                    zikr = zikr,
-                    remaining = remaining,
-                    isFavorite = true,
-                    fontSizeSp = fontSizeSp,
-                    showCategoryBadge = true,
-                    onTap = {
-                        if (remaining > 0) {
+            if (filteredFavCategories.isNotEmpty()) {
+                item(key = "fav_categories_header") {
+                    Text(
+                        text = "الأبواب المحفوظة (${filteredFavCategories.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                itemsIndexed(filteredFavCategories, key = { _, cat -> "fav_cat_${cat.key}" }) { index, category ->
+                    val resolvedItems = remember(category, state.activePostPrayerMode) {
+                        OfflineAdhkarRepository.resolveCategoryItems(category, state.activePostPrayerMode)
+                    }
+                    val catDone = resolvedItems.count { item ->
+                        (state.remainingCounts[item.id] ?: item.requiredCount) == 0
+                    }
+                    HisnCategoryRowCard(
+                        indexNumber = index + 1,
+                        category = category,
+                        itemCount = resolvedItems.size,
+                        completedCount = catDone,
+                        isBookmarked = true,
+                        onOpen = { onOpenCategory(category.key) },
+                        onToggleBookmark = {
                             performKeyTapHaptic(view)
-                            onDecrementZikr(zikr.id)
+                            onToggleFavoriteCategory(category.key)
                         }
-                    },
-                    onToggleFavorite = {
-                        performKeyTapHaptic(view)
-                        onToggleFavorite(zikr.id)
-                    },
-                    onResetSingle = {
-                        performKeyTapHaptic(view)
-                        onResetSingleZikr(zikr.id)
-                    },
-                    onCopy = {
-                        copyTextToClipboard(context, buildZikrSharePayload(zikr))
-                        onShowToast("تم نسخ الذكر")
-                    },
-                    onShare = {
-                        sharePlainText(context, buildZikrSharePayload(zikr))
-                    },
-                    onCategoryClick = { cat -> onOpenCategory(cat) }
-                )
+                    )
+                }
+            }
+
+            if (filteredFavorites.isNotEmpty()) {
+                item(key = "fav_items_header") {
+                    Text(
+                        text = "الأذكار المحفوظة (${filteredFavorites.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = islamic.goldText
+                    )
+                }
+
+                items(filteredFavorites, key = { it.id }) { zikr ->
+                    val remaining = state.remainingCounts[zikr.id] ?: zikr.requiredCount
+                    HisnZikrInteractiveCard(
+                        zikr = zikr,
+                        remaining = remaining,
+                        isFavorite = true,
+                        fontSizeSp = fontSizeSp,
+                        showCategoryBadge = true,
+                        onTap = {
+                            if (remaining > 0) {
+                                performKeyTapHaptic(view)
+                                onDecrementZikr(zikr.id)
+                            }
+                        },
+                        onToggleFavorite = {
+                            performKeyTapHaptic(view)
+                            onToggleFavorite(zikr.id)
+                        },
+                        onResetSingle = {
+                            performKeyTapHaptic(view)
+                            onResetSingleZikr(zikr.id)
+                        },
+                        onCopy = {
+                            copyTextToClipboard(context, buildZikrSharePayload(zikr))
+                            onShowToast("تم نسخ الذكر")
+                        },
+                        onShare = {
+                            sharePlainText(context, buildZikrSharePayload(zikr))
+                        },
+                        onCategoryClick = { catKey -> onOpenCategory(catKey) }
+                    )
+                }
             }
         }
     }
-}
-
-private fun buildZikrSharePayload(zikr: ZikrItem): String = buildString {
-    if (zikr.title.isNotBlank()) {
-        append(zikr.title)
-        append("\n")
-    }
-    append(zikr.text)
-    if (zikr.virtue.isNotBlank()) {
-        append("\n\n")
-        append(zikr.virtue)
-    }
-    if (zikr.categoryName.isNotBlank()) {
-        append("\n(${zikr.categoryName})")
-    }
-    append("\n— من حصن المسلم في تطبيق درب المسلم")
 }

@@ -144,6 +144,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val tafsirState by viewModel.tafsirState.collectAsStateWithLifecycle()
     val azkarState by viewModel.azkarState.collectAsStateWithLifecycle()
     val favoriteAzkarIds by viewModel.favoriteAzkarIds.collectAsStateWithLifecycle()
+    val favoriteAzkarCategoryKeys by viewModel.favoriteAzkarCategoryKeys.collectAsStateWithLifecycle()
     val azkarFontSize by viewModel.azkarFontSize.collectAsStateWithLifecycle()
     val tasbihState by viewModel.tasbihState.collectAsStateWithLifecycle()
     val hadithState by viewModel.hadithState.collectAsStateWithLifecycle()
@@ -235,6 +236,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     if (selectedTab != RafiqTab.HOME &&
         !quranState.isMushafOpen &&
         hadithState.openBook == null &&
+        azkarState.openCategoryKey == null &&
         !muezzinLibraryOpen &&
         !reciterLibraryOpen &&
         !fajrAlarmSettingsOpen &&
@@ -498,9 +500,12 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     state = azkarState,
                                     tasbihState = tasbihState,
                                     favoriteAzkarIds = favoriteAzkarIds,
+                                    favoriteCategoryKeys = favoriteAzkarCategoryKeys,
                                     azkarFontSizeSp = azkarFontSize,
                                     onSelectSubTab = viewModel::selectAzkarSubTab,
-                                    onSelectCategory = viewModel::selectAzkarCategory,
+                                    onOpenCategory = viewModel::openHisnCategory,
+                                    onCloseCategory = viewModel::closeHisnCategory,
+                                    onToggleFavoriteCategory = viewModel::toggleFavoriteAzkarCategory,
                                     onSelectPostPrayerMode = viewModel::selectPostPrayerMode,
                                     onSearchChange = viewModel::updateAzkarSearch,
                                     onFavoritesSearchChange = viewModel::updateAzkarFavoritesSearch,

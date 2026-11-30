@@ -189,7 +189,8 @@ data class ZikrItem(
     val title: String = "",
     val normalizedSearchText: String = "",
     val prayerModes: Set<String> = emptySet(),
-    val fajrMaghribCount: Int? = null
+    val fajrMaghribCount: Int? = null,
+    val categoryKey: String = ""
 ) {
     fun isVisibleForPostPrayerMode(mode: PostPrayerMode): Boolean {
         return prayerModes.isEmpty() || mode.name in prayerModes
@@ -210,6 +211,15 @@ data class ZikrItem(
         else -> null
     }
 }
+
+data class HisnCategory(
+    val key: String,
+    val id: Int,
+    val title: String,
+    val items: List<ZikrItem>,
+    val normalizedTitle: String = "",
+    val isPostPrayer: Boolean = false
+)
 
 data class TasbihState(
     val phrase: String = "سبحان الله",
