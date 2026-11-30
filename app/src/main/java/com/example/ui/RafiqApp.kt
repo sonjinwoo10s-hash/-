@@ -140,6 +140,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val tajweedColorsEnabled by viewModel.tajweedColorsEnabled.collectAsStateWithLifecycle()
     val audioState by viewModel.audioState.collectAsStateWithLifecycle()
     val ayahAudioState by viewModel.ayahAudioState.collectAsStateWithLifecycle()
+    val activeSurahNumber by viewModel.activeSurahNumber.collectAsStateWithLifecycle()
+    val activeAyahNumber by viewModel.activeAyahNumber.collectAsStateWithLifecycle()
+    val activeMushafPage by viewModel.activeMushafPage.collectAsStateWithLifecycle()
     val activeVerseKey by viewModel.activeVerseKey.collectAsStateWithLifecycle()
     val activeWordIndex by viewModel.activeWordIndex.collectAsStateWithLifecycle()
     val surahDownloadConfirm by viewModel.surahDownloadConfirm.collectAsStateWithLifecycle()
@@ -456,6 +459,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     bookmark = bookmark,
                                     audioState = audioState,
                                     ayahAudioState = ayahAudioState,
+                                    activeSurahNumber = activeSurahNumber,
+                                    activeAyahNumber = activeAyahNumber,
+                                    activeMushafPage = activeMushafPage,
                                     activeVerseKey = activeVerseKey,
                                     activeWordIndex = activeWordIndex,
                                     tafsirState = tafsirState,

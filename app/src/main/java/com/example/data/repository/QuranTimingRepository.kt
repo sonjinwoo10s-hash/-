@@ -25,7 +25,8 @@ data class AyahTimingEntry(
     val ayahNumber: Int,
     val startMs: Int,
     val endMs: Int,
-    val wordSegments: List<WordTimingSegment>
+    val wordSegments: List<WordTimingSegment>,
+    val pageNumber: Int? = null
 ) {
     /**
      * Binary-searches [wordSegments] for the exact word active at [effectiveMs].
@@ -60,13 +61,14 @@ data class SurahTimingMap(
     val surahNumber: Int,
     val quranComAudioUrl: String,
     val ayahs: List<AyahTimingEntry>,
-    val hasWordSegments: Boolean
+    val hasWordSegments: Boolean,
+    val isProportionalFallback: Boolean = false
 ) {
     /**
-     * Exact O(log N) binary search across [ayahs] for `timestamp_from <= effectiveMs < timestamp_to`.
-     * Returns `(ayahNumber, wordIndexZeroBased?)` or `null` if outside timestamps.
+     * Exact O(log N) binary search across [ayahs] for `startMs <= effectiveMs < endMs`.
+     * Returns `(AyahTimingEntry, wordIndexZeroBased?)` or `null` if outside timestamps.
      */
-    fun resolveAtPosition(effectiveMs: Int): Pair<Int, Int?>? {
+    fun resolveEntryAtPosition(effectiveMs: Int): Pair<AyahTimingEntry, Int?>? {
         if (ayahs.isEmpty() || effectiveMs < 0) return null
 
         var low = 0
@@ -86,19 +88,44 @@ data class SurahTimingMap(
             }
         }
 
-        // Handle tiny inter-verse silence gap cleanly without flickering highlight off
+        // Handle tiny inter-verse silence gap or initial intro lead-in cleanly without flickering highlight off
         if (matched == null) {
-            val idx = high.coerceIn(0, ayahs.lastIndex)
-            val prev = ayahs[idx]
-            if (effectiveMs >= prev.startMs && effectiveMs <= prev.endMs + 400) {
-                matched = prev
+            if (effectiveMs < ayahs.first().startMs) {
+                matched = ayahs.first()
             } else {
-                return null
+                val idx = high.coerceIn(0, ayahs.lastIndex)
+                val prev = ayahs[idx]
+                if (effectiveMs >= prev.startMs && (effectiveMs <= prev.endMs + 450 || isProportionalFallback)) {
+                    matched = prev
+                } else {
+                    return null
+                }
             }
         }
 
         val wordIdx = if (hasWordSegments) matched.resolveWordAt(effectiveMs) else null
-        return matched.ayahNumber to wordIdx
+        return matched to wordIdx
+    }
+
+    /**
+     * Exact O(log N) binary search across [ayahs] for `timestamp_from <= effectiveMs < timestamp_to`.
+     * Returns `(ayahNumber, wordIndexZeroBased?)` or `null` if outside timestamps.
+     */
+    fun resolveAtPosition(effectiveMs: Int): Pair<Int, Int?>? {
+        val resolved = resolveEntryAtPosition(effectiveMs) ?: return null
+        return resolved.first.ayahNumber to resolved.second
+    }
+
+    /**
+     * Attaches Mushaf page numbers (1..604) to each [AyahTimingEntry] so auto page-turning is O(1).
+     */
+    fun withPageNumbers(pageLookup: (surahNumber: Int, ayahNumber: Int) -> Int?): SurahTimingMap {
+        if (ayahs.isEmpty()) return this
+        val enriched = ayahs.map { entry ->
+            if (entry.pageNumber != null) entry
+            else entry.copy(pageNumber = pageLookup(entry.surahNumber, entry.ayahNumber))
+        }
+        return copy(ayahs = enriched)
     }
 
     /**
@@ -146,6 +173,73 @@ object QuranTimingRepository {
         synchronized(memoryCache) {
             memoryCache.evictAll()
         }
+    }
+
+    /**
+     * Guaranteed offline proportional Ayah timing builder for ANY reciter or local MP3 when
+     * exact official timestamps are unavailable.
+     *
+     * Allocates each Ayah a proportional `(startMs, endMs)` range weighted by its Arabic text length
+     * plus a natural Ayah-ending pause weight (and Basmala recitation weight on Ayah 1 for Surahs
+     * other than Al-Fatiha and At-Tawbah), ensuring Ayah 1 highlights immediately at 0ms and every
+     * Ayah carries its exact Mushaf page number (1..604) for seamless automatic page turning.
+     */
+    fun buildProportionalTimings(
+        surahNumber: Int,
+        durationMs: Int,
+        ayahs: List<MushafPageAyah>
+    ): SurahTimingMap? {
+        if (durationMs <= 0 || ayahs.isEmpty()) return null
+        val sortedAyahs = ayahs.sortedBy { it.numberInSurah }
+        val hasBasmalaPrefix = surahNumber != 1 && surahNumber != 9
+
+        // Weight each Ayah by its Arabic character length + ayah-ending breath/pause weight
+        val weights = DoubleArray(sortedAyahs.size)
+        var totalWeight = 0.0
+        for (i in sortedAyahs.indices) {
+            val charWeight = sortedAyahs[i].text.trim().length.coerceAtLeast(10).toDouble()
+            val pauseWeight = 16.0
+            val basmalaWeight = if (i == 0 && hasBasmalaPrefix) 28.0 else 0.0
+            val w = charWeight + pauseWeight + basmalaWeight
+            weights[i] = w
+            totalWeight += w
+        }
+        if (totalWeight <= 0.0) return null
+
+        val entries = ArrayList<AyahTimingEntry>(sortedAyahs.size)
+        var cumulativeWeight = 0.0
+        var prevEndMs = 0
+        for (i in sortedAyahs.indices) {
+            val ayah = sortedAyahs[i]
+            val startMs = prevEndMs
+            cumulativeWeight += weights[i]
+            val endMs = if (i == sortedAyahs.lastIndex) {
+                durationMs
+            } else {
+                ((cumulativeWeight / totalWeight) * durationMs).toInt().coerceIn(startMs + 1, durationMs)
+            }
+            prevEndMs = endMs
+            entries.add(
+                AyahTimingEntry(
+                    verseKey = "$surahNumber:${ayah.numberInSurah}",
+                    surahNumber = surahNumber,
+                    ayahNumber = ayah.numberInSurah,
+                    startMs = startMs,
+                    endMs = endMs,
+                    wordSegments = emptyList(),
+                    pageNumber = ayah.page.coerceIn(1, 604)
+                )
+            )
+        }
+
+        return SurahTimingMap(
+            reciterId = -1,
+            surahNumber = surahNumber,
+            quranComAudioUrl = "",
+            ayahs = entries,
+            hasWordSegments = false,
+            isProportionalFallback = true
+        )
     }
 
     /**

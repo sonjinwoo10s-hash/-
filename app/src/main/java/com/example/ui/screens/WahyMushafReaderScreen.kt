@@ -159,6 +159,9 @@ fun WahyMushafReaderScreen(
     bookmark: QuranBookmark?,
     audioState: AudioPlayerState,
     ayahAudioState: AyahAudioState,
+    activeSurahNumber: Int?,
+    activeAyahNumber: Int?,
+    activeMushafPage: Int?,
     activeVerseKey: String?,
     activeWordIndex: Int?,
     tafsirState: TafsirUiState,
@@ -330,7 +333,7 @@ fun WahyMushafReaderScreen(
         pageCount = { pages.size }
     )
 
-    // Unified synchronized Ayah & Word-by-Word highlight state directly observed from activeVerseKey / activeWordIndex.
+    // Unified real-time Ayah, Surah, and Mushaf Page tracking (online & offline, all reciters).
     val parsedActiveVerse = remember(activeVerseKey) {
         activeVerseKey?.split(":")?.let { parts ->
             val s = parts.getOrNull(0)?.toIntOrNull()
@@ -338,46 +341,54 @@ fun WahyMushafReaderScreen(
             if (s != null && a != null) s to a else null
         }
     }
-    val syncedSurah: Int? = parsedActiveVerse?.first ?: when {
+    val isAudioPlaying = audioState.isPlaying || ayahAudioState.isPlaying
+    val syncedSurah: Int? = activeSurahNumber ?: parsedActiveVerse?.first ?: when {
         ayahAudioState.isPlaying || ayahAudioState.isBuffering -> ayahAudioState.surahNumber
-        audioState.hasOfficialTimings && audioState.syncedAyahNumber != null -> audioState.loadedSurahNumber
+        audioState.syncedAyahNumber != null -> audioState.loadedSurahNumber
         else -> null
     }
-    val syncedAyah: Int? = parsedActiveVerse?.second ?: when {
+    val syncedAyah: Int? = activeAyahNumber ?: parsedActiveVerse?.second ?: when {
         ayahAudioState.isPlaying || ayahAudioState.isBuffering -> ayahAudioState.ayahNumber
-        audioState.hasOfficialTimings -> audioState.syncedAyahNumber
-        else -> null
+        else -> audioState.syncedAyahNumber
+    }
+    val resolvedActiveMushafPage: Int? = remember(activeMushafPage, syncedSurah, syncedAyah, pages.size) {
+        activeMushafPage ?: if (syncedSurah != null && syncedAyah != null) {
+            val foundIdx = pages.indexOfFirst { page ->
+                page.blocks.any { b -> b.surahNumber == syncedSurah && b.ayahs.any { it.numberInSurah == syncedAyah } }
+            }
+            if (foundIdx >= 0) pages[foundIdx].pageNumber else null
+        } else null
     }
     val syncedWordIndex: Int? = activeWordIndex ?: when {
         ayahAudioState.isPlaying -> ayahAudioState.activeWordIndex
         audioState.hasOfficialTimings && audioState.wordByWordEnabled -> audioState.syncedWordIndex
         else -> null
     }
-    val canTapToSeekActiveSurah = audioState.hasOfficialTimings && audioState.isPlaying && audioState.loadedSurahNumber != null
+    val canTapToSeekActiveSurah = (audioState.hasAyahTimings || audioState.hasOfficialTimings) &&
+        audioState.isPlaying &&
+        audioState.loadedSurahNumber != null
 
     // Sync programmatic page jumps (from Index / Juz / Bookmark / Surah list)
     LaunchedEffect(state.currentMushafPage, pages.size) {
         val targetIndex = (state.currentMushafPage - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        if (pagerState.settledPage != targetIndex && pagerState.targetPage != targetIndex) {
+            pagerState.animateScrollToPage(targetIndex)
+        }
+    }
+
+    // GUARANTEED AUTO-PAGE TURN: Automatically flip Mushaf pages when the reciter moves to another page
+    LaunchedEffect(resolvedActiveMushafPage, isAudioPlaying, pages.size) {
+        if (!isAudioPlaying) return@LaunchedEffect
+        val pageNum = resolvedActiveMushafPage ?: return@LaunchedEffect
+        val targetIndex = (pageNum - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
         if (pagerState.currentPage != targetIndex) {
             pagerState.animateScrollToPage(targetIndex)
         }
     }
 
-    // AUTO-PAGE TURN: Automatically swipe HorizontalPager when reciter advances to an Ayah on another page
-    LaunchedEffect(syncedSurah, syncedAyah, pages.size) {
-        val s = syncedSurah ?: return@LaunchedEffect
-        val a = syncedAyah ?: return@LaunchedEffect
-        val targetPageIdx = pages.indexOfFirst { page ->
-            page.blocks.any { b -> b.surahNumber == s && b.ayahs.any { it.numberInSurah == a } }
-        }
-        if (targetPageIdx >= 0 && targetPageIdx != pagerState.currentPage) {
-            pagerState.animateScrollToPage(targetPageIdx)
-        }
-    }
-
-    // Report user horizontal RTL page swipes back to ViewModel
+    // Report settled horizontal RTL page changes back to ViewModel (avoids cancelling multi-page auto-turns)
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }
+        snapshotFlow { pagerState.settledPage }
             .distinctUntilChanged()
             .collect { index ->
                 val pageNum = pages.getOrNull(index)?.pageNumber ?: (index + 1)
@@ -1024,11 +1035,11 @@ private fun WahyMushafSinglePage(
 ) {
     val scrollState = rememberScrollState()
     val pageScope = rememberCoroutineScope()
-    // Theme-aware golden Ayah highlight with crisp high-contrast text in both Light & Dark modes
-    val activeAyahTint = if (isNightMode) NightReadHighlight else MushafCreamHighlight
-    val activeAyahTextColor = if (isNightMode) Color(0xFFFFFDF7) else Color(0xFF1A1A1A)
-    val activeWordTint = if (isNightMode) Color(0x6626A682) else Color(0x85D4AF37)
-    val activeWordTextColor = if (isNightMode) Color(0xFFFFFFFF) else Color(0xFF111111)
+    // Guaranteed visible theme-aware Ayah highlights for both Light & Dark modes
+    val activeAyahTint = if (isNightMode) Color(0x552E7D32) else Color(0x55D4AF37)
+    val activeAyahTextColor = if (isNightMode) Color.White else Color(0xFF1A1A1A)
+    val activeWordTint = if (isNightMode) Color(0x66D4AF37) else Color(0x88D4AF37)
+    val activeWordTextColor = if (isNightMode) Color.White else Color(0xFF111111)
     val bookmarkHighlight = if (isNightMode) Color(0xFF28342C) else Color(0xFFF3E2B0)
     val isOpeningSpread = pageData.pageNumber == 1 || pageData.pageNumber == 2
 
@@ -1383,6 +1394,7 @@ private fun WahyContinuousAyahParagraph(
     val annotatedText = remember(
         baseBlockData,
         block,
+        isNightMode,
         tajweedColorsEnabled,
         activeAyahTint,
         activeAyahTextColor,

@@ -158,7 +158,7 @@ object QuranMediaEngine {
         val sState = surahPlayer.state.value
         val sNum = sState.loadedSurahNumber ?: return
         val sName = sState.loadedSurahName.ifBlank { resolveSurahName(sNum) }
-        surahPlayer.togglePlayPause(sNum, sName)
+        surahPlayer.togglePlayPause(sNum, sName, bypassDebounce = true)
     }
 
     fun pauseFromSystem() {
@@ -176,7 +176,7 @@ object QuranMediaEngine {
         val sNum = sState.loadedSurahNumber ?: return
         val sName = sState.loadedSurahName.ifBlank { resolveSurahName(sNum) }
         if (!sState.isPlaying && !sState.isBuffering) {
-            surahPlayer.togglePlayPause(sNum, sName)
+            surahPlayer.togglePlayPause(sNum, sName, bypassDebounce = true)
         }
     }
 
@@ -187,7 +187,7 @@ object QuranMediaEngine {
         val nextNum = (sNum + 1).coerceAtMost(114)
         if (nextNum == sNum) return
         ayahPlayer.stop()
-        surahPlayer.playSurah(nextNum, resolveSurahName(nextNum), forceRestart = true)
+        surahPlayer.playSurah(nextNum, resolveSurahName(nextNum), forceRestart = true, bypassDebounce = true)
     }
 
     fun skipPreviousFromNotification() {
@@ -197,7 +197,7 @@ object QuranMediaEngine {
         val prevNum = (sNum - 1).coerceAtLeast(1)
         if (prevNum == sNum) return
         ayahPlayer.stop()
-        surahPlayer.playSurah(prevNum, resolveSurahName(prevNum), forceRestart = true)
+        surahPlayer.playSurah(prevNum, resolveSurahName(prevNum), forceRestart = true, bypassDebounce = true)
     }
 
     fun seekToMsFromSystem(positionMs: Int) {
@@ -216,6 +216,15 @@ object QuranMediaEngine {
     fun stopAllFromNotification() {
         surahPlayer.dismissAndStop()
         ayahPlayer.stop()
+    }
+
+    fun releaseIfNotPlaying() {
+        if (!surahPlayer.state.value.isPlaying) {
+            surahPlayer.stopAndRelease(keepReciter = true)
+        }
+        if (!ayahPlayer.state.value.isPlaying) {
+            ayahPlayer.stop()
+        }
     }
 
     private fun resolveSurahName(surahNumber: Int): String {

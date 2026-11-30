@@ -60,6 +60,27 @@ data class OfflineMushafBook(
         }
         return surahStartPages[surahNumber] ?: 1
     }
+
+    fun getAyahsForSurah(surahNumber: Int): List<MushafPageAyah> {
+        val startIdx = ((surahStartPages[surahNumber] ?: 1) - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val result = ArrayList<MushafPageAyah>()
+        var foundSurah = false
+        for (i in startIdx until pages.size) {
+            val page = pages[i]
+            var matchedOnPage = false
+            for (block in page.blocks) {
+                if (block.surahNumber == surahNumber) {
+                    matchedOnPage = true
+                    foundSurah = true
+                    result.addAll(block.ayahs)
+                }
+            }
+            if (foundSurah && !matchedOnPage) {
+                break
+            }
+        }
+        return result
+    }
 }
 
 object OfflineQuranRepository {

@@ -314,7 +314,7 @@ fun StickyQuranMiniPlayer(
                         .clip(CircleShape)
                         .background(SoftGold)
                         .testTag("mini_player_play_pause")
-                        .clickable {
+                        .clickable(enabled = !audioState.isBuffering) {
                             performKeyTapHaptic(view)
                             onTogglePlay()
                         },

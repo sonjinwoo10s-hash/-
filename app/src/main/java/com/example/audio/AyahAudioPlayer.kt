@@ -2,6 +2,7 @@ package com.example.audio
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.SystemClock
 import com.example.data.local.OfflineIslamicData
 import com.example.data.model.AyahItem
 import com.example.data.model.AyahRepeatMode
@@ -22,6 +23,7 @@ import kotlinx.coroutines.isActive
 data class AyahAudioState(
     val surahNumber: Int? = null,
     val ayahNumber: Int? = null,
+    val pageNumber: Int? = null,
     val globalAyahNumber: Int? = null,
     val activeWordIndex: Int? = null,
     val isPlaying: Boolean = false,
@@ -99,6 +101,15 @@ object EveryAyahMapper {
 
 class AyahAudioPlayer(private val scope: CoroutineScope) {
 
+    companion object {
+        private const val TAP_DEBOUNCE_MS = 400L
+    }
+
+    private val playerLock = Any()
+
+    @Volatile
+    private var lastTransportTapElapsedMs: Long = 0L
+
     private var mediaPlayer: MediaPlayer? = null
     private var timeoutJob: Job? = null
     private var wordSyncJob: Job? = null
@@ -110,6 +121,16 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
 
     private val _state = MutableStateFlow(AyahAudioState())
     val state: StateFlow<AyahAudioState> = _state.asStateFlow()
+
+    private fun shouldIgnoreRapidTap(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val delta = now - lastTransportTapElapsedMs
+        if (delta in 0 until TAP_DEBOUNCE_MS) {
+            return true
+        }
+        lastTransportTapElapsedMs = now
+        return false
+    }
 
     fun setPlaybackSpeed(speed: Float) {
         playbackSpeed = speed.coerceIn(0.5f, 2.0f)
@@ -166,29 +187,48 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
         surahNumber: Int,
         ayah: AyahItem,
         reciter: ReciterOption,
+        pageNumber: Int? = null,
         onAdvanceToNextAyah: (nextAyahNumber: Int) -> Unit
     ) {
+        if (shouldIgnoreRapidTap()) return
         onAdvanceCallback = onAdvanceToNextAyah
         val key = "${reciter.id}|$surahNumber|${ayah.numberInSurah}"
         val current = _state.value
-        val mp = mediaPlayer
+        if (current.isBuffering && current.surahNumber == surahNumber && current.ayahNumber == ayah.numberInSurah) {
+            return
+        }
+        val mp = synchronized(playerLock) { mediaPlayer }
 
         if (mp != null && preparedKey == key && !current.isBuffering) {
-            if (runCatching { mp.isPlaying }.getOrDefault(false)) {
-                runCatching { mp.pause() }
-                _state.update { it.copy(isPlaying = false) }
-            } else {
-                runCatching { mp.start() }
-                _state.update { it.copy(isPlaying = true, errorMessage = null) }
+            try {
+                if (mp.isPlaying) {
+                    mp.pause()
+                    _state.update { it.copy(isPlaying = false) }
+                } else {
+                    mp.start()
+                    applySpeed(mp)
+                    _state.update {
+                        it.copy(
+                            isPlaying = true,
+                            pageNumber = pageNumber ?: it.pageNumber,
+                            errorMessage = null
+                        )
+                    }
+                }
+                return
+            } catch (_: Exception) {
+                releasePlayerOnly()
+                preparedKey = null
             }
-            return
         }
 
         playAyah(
             surahNumber = surahNumber,
             ayah = ayah,
             reciter = reciter,
-            onAdvanceToNextAyah = onAdvanceToNextAyah
+            pageNumber = pageNumber,
+            onAdvanceToNextAyah = onAdvanceToNextAyah,
+            bypassDebounce = true
         )
     }
 
@@ -196,9 +236,12 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
         surahNumber: Int,
         ayah: AyahItem,
         reciter: ReciterOption,
+        pageNumber: Int? = null,
         continueReading: Boolean? = null,
-        onAdvanceToNextAyah: (nextAyahNumber: Int) -> Unit = {}
+        onAdvanceToNextAyah: (nextAyahNumber: Int) -> Unit = {},
+        bypassDebounce: Boolean = false
     ) {
+        if (!bypassDebounce && shouldIgnoreRapidTap()) return
         onAdvanceCallback = onAdvanceToNextAyah
         val token = ++sessionToken
         releasePlayerOnly()
@@ -231,6 +274,7 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
             it.copy(
                 surahNumber = surahNumber,
                 ayahNumber = ayah.numberInSurah,
+                pageNumber = pageNumber,
                 globalAyahNumber = ayah.globalNumber,
                 activeWordIndex = null,
                 isPlaying = false,
@@ -298,26 +342,31 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
                 setDataSource(url)
                 setOnPreparedListener { player ->
                     if (token != sessionToken) {
-                        runCatching { player.release() }
+                        safeReleaseSinglePlayer(player)
                         return@setOnPreparedListener
                     }
                     timeoutJob?.cancel()
-                    preparedKey = targetKey
-                    player.start()
-                    applySpeed(player)
-                    // Highlight the active Ayah cleanly without guessing word offsets (no segments available here)
-                    _state.update {
-                        it.copy(
-                            isBuffering = false,
-                            isPlaying = true,
-                            activeWordIndex = null,
-                            fallbackNote = if (fellBackFromPrimary) {
-                                "تم استخدام بث بديل للآية بصوت الشيخ مشاري العفاسي"
-                            } else {
-                                it.fallbackNote
-                            },
-                            errorMessage = null
-                        )
+                    try {
+                        preparedKey = targetKey
+                        player.start()
+                        applySpeed(player)
+                        // Highlight the active Ayah cleanly without guessing word offsets (no segments available here)
+                        _state.update {
+                            it.copy(
+                                isBuffering = false,
+                                isPlaying = true,
+                                activeWordIndex = null,
+                                fallbackNote = if (fellBackFromPrimary) {
+                                    "تم استخدام بث بديل للآية بصوت الشيخ مشاري العفاسي"
+                                } else {
+                                    it.fallbackNote
+                                },
+                                errorMessage = null
+                            )
+                        }
+                    } catch (_: Exception) {
+                        preparedKey = null
+                        tryPlayCandidate(surahNumber, ayahNumber, targetKey, urls, index + 1, hadDirectFolder, token)
                     }
                 }
                 setOnCompletionListener { player ->
@@ -329,10 +378,13 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
                     }
                     if (shouldRepeat) {
                         _state.update { it.copy(currentRepeatIndex = it.currentRepeatIndex + 1, isPlaying = true, activeWordIndex = null) }
-                        runCatching {
+                        try {
                             player.seekTo(0)
                             player.start()
                             applySpeed(player)
+                        } catch (_: Exception) {
+                            stopWordSyncTicker()
+                            _state.update { it.copy(isPlaying = false, isBuffering = false, activeWordIndex = null) }
                         }
                     } else if (current.continueReading) {
                         stopWordSyncTicker()
@@ -353,14 +405,18 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
                 setOnErrorListener { _, _, _ ->
                     if (token != sessionToken) return@setOnErrorListener true
                     timeoutJob?.cancel()
+                    preparedKey = null
                     tryPlayCandidate(surahNumber, ayahNumber, targetKey, urls, index + 1, hadDirectFolder, token)
                     true
                 }
                 prepareAsync()
             }
-            mediaPlayer = mp
+            synchronized(playerLock) {
+                mediaPlayer = mp
+            }
         } catch (_: Exception) {
             timeoutJob?.cancel()
+            preparedKey = null
             tryPlayCandidate(surahNumber, ayahNumber, targetKey, urls, index + 1, hadDirectFolder, token)
         }
     }
@@ -400,21 +456,33 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
         _state.value = AyahAudioState(repeatMode = repeat, continueReading = cont)
     }
 
+    private fun safeReleaseSinglePlayer(player: MediaPlayer) {
+        try {
+            try { player.setOnPreparedListener(null) } catch (_: Exception) {}
+            try { player.setOnCompletionListener(null) } catch (_: Exception) {}
+            try { player.setOnErrorListener(null) } catch (_: Exception) {}
+            try {
+                if (player.isPlaying) {
+                    player.stop()
+                }
+            } catch (_: Exception) {}
+            try { player.reset() } catch (_: Exception) {}
+        } finally {
+            try { player.release() } catch (_: Exception) {}
+        }
+    }
+
     private fun releasePlayerOnly() {
         stopWordSyncTicker()
         timeoutJob?.cancel()
         timeoutJob = null
-        val oldPlayer = mediaPlayer
-        mediaPlayer = null
+        val oldPlayer = synchronized(playerLock) {
+            val p = mediaPlayer
+            mediaPlayer = null
+            p
+        }
         if (oldPlayer != null) {
-            runCatching {
-                oldPlayer.setOnPreparedListener(null)
-                oldPlayer.setOnCompletionListener(null)
-                oldPlayer.setOnErrorListener(null)
-                if (oldPlayer.isPlaying) oldPlayer.stop()
-                oldPlayer.reset()
-                oldPlayer.release()
-            }
+            safeReleaseSinglePlayer(oldPlayer)
         }
     }
 }

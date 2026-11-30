@@ -36,19 +36,19 @@ val MushafCreamPaper = Color(0xFFFBF5E6)
 val MushafCreamText = Color(0xFF1A1A1A)
 val MushafCreamBorder = Color(0xFFC9A24B)
 val MushafCreamInnerBorder = Color(0xFF0D5C46)
-val MushafCreamHighlight = Color(0x47D4AF37) // rgba(212, 175, 55, 0.28)
+val MushafCreamHighlight = Color(0x55D4AF37) // Warm gold Ayah highlight for Light Mode
 val MushafCreamSubtle = Color(0xFF6B5E45)
 
 val MushafWhitePaper = Color(0xFFFFFFFF)
 val MushafWhiteText = Color(0xFF1A1A1A)
 val MushafWhiteBorder = Color(0xFF0D5C46)
-val MushafWhiteHighlight = Color(0x47D4AF37)
+val MushafWhiteHighlight = Color(0x55D4AF37)
 val MushafWhiteSubtle = Color(0xFF566862)
 
 val NightReadPaper = Color(0xFF111614)
 val NightReadText = Color(0xFFEAE6DC)
 val NightReadGold = Color(0xFFD4AF37)
-val NightReadHighlight = Color(0x3DD4AF37) // rgba(212, 175, 55, 0.24)
+val NightReadHighlight = Color(0x552E7D32) // Soft emerald glow highlight for Dark Mode
 val NightReadTafsirBg = Color(0xFF18221E)
 val NightReadTafsirText = Color(0xFFC7D3CE)
 val NightReadDivider = Color(0xFF293B34)

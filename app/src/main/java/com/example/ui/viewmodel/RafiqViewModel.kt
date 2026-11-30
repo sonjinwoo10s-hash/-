@@ -304,8 +304,41 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     val ayahAudioState: StateFlow<AyahAudioState> = ayahAudioPlayer.state
     val adhanState: StateFlow<AdhanPlayerState> = adhanPlayer.state
 
-    // Unified real-time Ayah ("surah:ayah") and Word-by-Word (0-based word index) highlight StateFlows
-    // observed directly by the Mushaf UI.
+    // Unified real-time Ayah & Mushaf page tracker StateFlows observed directly by the Mushaf UI
+    // (works for both ayah-by-ayah playback and full-Surah MP3 with official OR offline proportional timings).
+    val activeSurahNumber: StateFlow<Int?> = combine(
+        audioPlayer.activeSurahNumber,
+        ayahAudioPlayer.state
+    ) { surahNum, ayahSt ->
+        if (ayahSt.isPlaying || ayahSt.isBuffering) ayahSt.surahNumber else surahNum
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeAyahNumber: StateFlow<Int?> = combine(
+        audioPlayer.activeAyahNumber,
+        ayahAudioPlayer.state
+    ) { ayahNum, ayahSt ->
+        if (ayahSt.isPlaying || ayahSt.isBuffering) ayahSt.ayahNumber else ayahNum
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeMushafPage: StateFlow<Int?> = combine(
+        audioPlayer.activeMushafPage,
+        audioPlayer.activeSurahNumber,
+        audioPlayer.activeAyahNumber,
+        ayahAudioPlayer.state
+    ) { surahPage, surahNum, ayahNum, ayahSt ->
+        if (ayahSt.isPlaying || ayahSt.isBuffering) {
+            ayahSt.pageNumber
+                ?: if (ayahSt.surahNumber != null && ayahSt.ayahNumber != null) {
+                    offlineMushafBook?.findPageForAyah(ayahSt.surahNumber, ayahSt.ayahNumber)
+                } else null
+        } else {
+            surahPage
+                ?: if (surahNum != null && ayahNum != null) {
+                    offlineMushafBook?.findPageForAyah(surahNum, ayahNum)
+                } else null
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     val activeVerseKey: StateFlow<String?> = combine(
         audioPlayer.activeVerseKey,
         ayahAudioPlayer.state
@@ -682,6 +715,27 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 context = application.applicationContext,
                 resolveSurahName = { num -> resolveSurahName(num) }
             )
+            audioPlayer.attachSurahAyahsProvider { surahNum ->
+                offlineMushafBook?.getAyahsForSurah(surahNum).orEmpty()
+            }
+        }
+        // Surface user-friendly Arabic playback notices (e.g., corrupted local audio recovery)
+        viewModelScope.launch {
+            audioPlayer.userNotices.collect { notice ->
+                if (notice.isNotBlank()) {
+                    emitToast(notice)
+                }
+            }
+        }
+        // Refresh downloaded Surah badges immediately if a corrupted local file is auto-removed
+        viewModelScope.launch {
+            audioPlayer.corruptedFileEvents.collect {
+                val appCtx = getApplication<Application>().applicationContext
+                val updatedKeys = withContext(Dispatchers.IO) {
+                    PersistentOfflineStorage.getDownloadedSurahKeys(appCtx)
+                }
+                _quranState.update { it.copy(downloadedSurahAudioKeys = updatedKeys) }
+            }
         }
         // Defer non-critical GitHub Releases update check until after Home Screen renders smoothly
         viewModelScope.launch {
@@ -2045,6 +2099,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
             result.onSuccess { book ->
                 offlineMushafBook = book
+                audioPlayer.refreshTimingMapIfPlaying()
                 prefs.cacheSurahs(book.surahs)
 
                 val targetPage = pendingMushafSurah?.let { sNum ->
@@ -2372,6 +2427,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             surahNumber = pageAyah.surahNumber,
             ayah = ayahItem,
             reciter = reciter,
+            pageNumber = pageAyah.page.coerceIn(1, 604),
             continueReading = continueReading,
             onAdvanceToNextAyah = { nextAyahNum ->
                 val nextPageAyah = findPageAyah(pageAyah.surahNumber, nextAyahNum)
@@ -2386,10 +2442,12 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         val surah = _quranState.value.activeSurah ?: return
         stopOtherAudio(except = AudioSource.AYAH)
         val reciter = audioState.value.selectedReciter
+        val pageNum = offlineMushafBook?.findPageForAyah(surah.number, ayah.numberInSurah)
         ayahAudioPlayer.togglePlayAyah(
             surahNumber = surah.number,
             ayah = ayah,
             reciter = reciter,
+            pageNumber = pageNum,
             onAdvanceToNextAyah = { nextAyahNum ->
                 val nextAyah = _quranState.value.ayahs.find { it.numberInSurah == nextAyahNum }
                 if (nextAyah != null) {
@@ -2704,10 +2762,21 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleSurahAudio() {
-        val activeReaderSurah = _quranState.value.activeSurah
-        val surahNum = activeReaderSurah?.number ?: audioState.value.loadedSurahNumber ?: return
-        val surahName = activeReaderSurah?.name
-            ?: audioState.value.loadedSurahName.ifBlank { resolveSurahName(surahNum) }
+        val qState = _quranState.value
+        val pageSurah = if (qState.isMushafOpen) {
+            qState.mushafPages.getOrNull((qState.currentMushafPage - 1).coerceAtLeast(0))
+        } else {
+            null
+        }
+        val activeReaderSurah = qState.activeSurah
+        val surahNum = pageSurah?.primarySurahNumber
+            ?: activeReaderSurah?.number
+            ?: audioState.value.loadedSurahNumber
+            ?: return
+        val surahName = pageSurah?.primarySurahName?.takeIf { it.isNotBlank() }
+            ?: activeReaderSurah?.takeIf { it.number == surahNum }?.name
+            ?: audioState.value.loadedSurahName.takeIf { it.isNotBlank() && audioState.value.loadedSurahNumber == surahNum }
+            ?: resolveSurahName(surahNum)
         stopOtherAudio(except = AudioSource.SURAH)
         audioPlayer.togglePlayPause(surahNum, surahName)
     }
@@ -4400,8 +4469,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         countdownJob?.cancel()
         appUpdateDownloadJob?.cancel()
+        surahSizeProbeJob?.cancel()
         // Do NOT kill active background Quran or Adhan foreground services on ViewModel clear
-        // so playback survives Activity recreation / backgrounding; free heavy RAM caches only.
+        // so playback survives Activity recreation / backgrounding; cleanly release idle/buffering players.
+        runCatching { QuranMediaEngine.releaseIfNotPlaying() }
         fajrAlarmPlayer.stopRinging()
         TafsirRepository.clearMemoryCache()
         TajweedEngine.clearCaches()

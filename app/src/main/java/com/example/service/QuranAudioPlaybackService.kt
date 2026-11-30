@@ -480,6 +480,7 @@ class QuranAudioPlaybackService : Service() {
             mediaSession?.release()
         }
         mediaSession = null
+        runCatching { QuranMediaEngine.releaseIfNotPlaying() }
         super.onDestroy()
     }
 }

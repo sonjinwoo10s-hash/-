@@ -417,7 +417,7 @@ fun WahyOnlineAudioPanel(
                         modifier = Modifier
                             .size(44.dp)
                             .testTag("mushaf_audio_play_button")
-                            .clickable {
+                            .clickable(enabled = !(audioState.isBuffering && isCurrentSurahLoaded)) {
                                 performKeyTapHaptic(view)
                                 onToggleSurahAudio()
                             }

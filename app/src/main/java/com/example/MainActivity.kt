@@ -48,6 +48,7 @@ import com.example.security.AppIntegrityGuard
 import com.example.security.SecureConfigVault
 import com.example.service.AdhanPlaybackService
 import com.example.service.PrayerCountdownService
+import com.example.service.QuranMediaEngine
 import com.example.ui.RafiqApp
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.RafiqAlMuslimTheme
@@ -120,6 +121,13 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        if (isFinishing && !runCatching { QuranMediaEngine.isCurrentlyPlaying() }.getOrDefault(false)) {
+            runCatching { QuranMediaEngine.releaseIfNotPlaying() }
+        }
+        super.onDestroy()
     }
 }
 

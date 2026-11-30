@@ -91,6 +91,9 @@ fun QuranScreen(
     bookmark: QuranBookmark?,
     audioState: AudioPlayerState,
     ayahAudioState: AyahAudioState,
+    activeSurahNumber: Int?,
+    activeAyahNumber: Int?,
+    activeMushafPage: Int?,
     activeVerseKey: String?,
     activeWordIndex: Int?,
     tafsirState: TafsirUiState,
@@ -144,6 +147,9 @@ fun QuranScreen(
             bookmark = bookmark,
             audioState = audioState,
             ayahAudioState = ayahAudioState,
+            activeSurahNumber = activeSurahNumber,
+            activeAyahNumber = activeAyahNumber,
+            activeMushafPage = activeMushafPage,
             activeVerseKey = activeVerseKey,
             activeWordIndex = activeWordIndex,
             tafsirState = tafsirState,
@@ -625,6 +631,7 @@ private fun SurahListItem(
             ) {
                 IconButton(
                     onClick = onPlayClick,
+                    enabled = !isBuffering,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
