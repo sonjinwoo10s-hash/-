@@ -1,0 +1,222 @@
+[
+  {
+    "id": "tafsir_muyassar",
+    "title": "التفسير الميسر",
+    "author": "نخبة من العلماء — مجمع الملك فهد",
+    "category": "quran_tafsir",
+    "description": "تفسير موجز وميسر لآيات القرآن الكريم بلغة عربية واضحة ومنهج علمي موثق يسهل على القارئ فهم معاني كتاب الله.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Tafsir_Al-Muyassar.pdf",
+    "pagesCount": 620,
+    "sizeLabel": "14.5 MB"
+  },
+  {
+    "id": "mukhtasar_fi_tafsir",
+    "title": "المختصر في تفسير القرآن الكريم",
+    "author": "مركز تفسير للدراسات القرآنية",
+    "category": "quran_tafsir",
+    "description": "تفسير معاصر مختصر لآيات القرآن الكريم يجمع بين صحة المعنى وسهولة العبارة وبيان مقاصد السور وهدايات الآيات.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Mukhtasar_fi_Tafsir_al-Quran.pdf",
+    "pagesCount": 612,
+    "sizeLabel": "18.2 MB"
+  },
+  {
+    "id": "tafsir_saadi",
+    "title": "تيسير الكريم الرحمن في تفسير كلام المنان",
+    "author": "الشيخ عبد الرحمن بن ناصر السعدي",
+    "category": "quran_tafsir",
+    "description": "من أشهر التفاسير المعاصرة وأيسرها عبارة، يعتني ببيان المعنى الإجمالي للآيات واستنباط الفوائد التربوية والإيمانية.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Tafseer_Al_Saadi.pdf",
+    "pagesCount": 1120,
+    "sizeLabel": "22.4 MB"
+  },
+  {
+    "id": "riyad_al_salihin",
+    "title": "رياض الصالحين",
+    "author": "الإمام يحيى بن شرف النووي",
+    "category": "hadith",
+    "description": "من أعظم كتب السنة والتربية الإسلامية، يجمع الأحاديث الصحيحة في الأخلاق والآداب والعبادات والرقائق مرتبة على الأبواب.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Riyad_as-Salihin.pdf",
+    "pagesCount": 560,
+    "sizeLabel": "8.6 MB"
+  },
+  {
+    "id": "arbaoon_nawawi",
+    "title": "الأربعون النووية",
+    "author": "الإمام يحيى بن شرف النووي",
+    "category": "hadith",
+    "description": "اثنان وأربعون حديثاً نبوياً شريفاً من جوامع الكلم التي يدور عليها الإسلام وأصوله في العقيدة والعمل والأخلاق.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Arbaoon_Al-Nawawiyah.pdf",
+    "pagesCount": 64,
+    "sizeLabel": "1.2 MB"
+  },
+  {
+    "id": "mukhtasar_bukhari",
+    "title": "صحيح البخاري المختصر (التجريد الصريح)",
+    "author": "الإمام زين الدين أحمد الزبيدي",
+    "category": "hadith",
+    "description": "مختصر نفيس لأحاديث الجامع الصحيح للإمام البخاري بحذف الأسانيد والمكررات لتيسير قراءته وحفظه لعموم المسلمين.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Mukhtasar_Sahih_Al-Bukhari.pdf",
+    "pagesCount": 680,
+    "sizeLabel": "11.8 MB"
+  },
+  {
+    "id": "al_adab_al_mufrad",
+    "title": "الأدب المفرد",
+    "author": "الإمام محمد بن إسماعيل البخاري",
+    "category": "hadith",
+    "description": "كتاب جامع للأحاديث النبوية والآثار الواردة في الآداب الشرعية وبر الوالدين وصلة الرحم وحسن الخلق والمعاملة.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Adab_Al-Mufrad.pdf",
+    "pagesCount": 432,
+    "sizeLabel": "6.4 MB"
+  },
+  {
+    "id": "aqeedah_tahawiyyah",
+    "title": "العقيدة الطحاوية",
+    "author": "الإمام أبو جعفر أحمد بن محمد الطحاوي",
+    "category": "aqeedah",
+    "description": "متن جامع ومختصر في بيان عقيدة أهل السنة والجماعة، حظي بقبول واسع وعناية كبيرة من العلماء على مر العصور.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Aqeedah_Al-Tahawiyyah.pdf",
+    "pagesCount": 52,
+    "sizeLabel": "1.1 MB"
+  },
+  {
+    "id": "kitab_al_tawhid",
+    "title": "كتاب التوحيد",
+    "author": "الشيخ محمد بن عبد الوهاب",
+    "category": "aqeedah",
+    "description": "كتاب مؤصل بالآيات القرآنية والأحاديث النبوية في بيان حق الله على العبيد وإفراده بالعبادة وما ينافي التوحيد أو ينقصه.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Kitab_At-Tawhid.pdf",
+    "pagesCount": 148,
+    "sizeLabel": "2.4 MB"
+  },
+  {
+    "id": "usool_al_iman",
+    "title": "أصول الإيمان في ضوء الكتاب والسنة",
+    "author": "نخبة من العلماء",
+    "category": "aqeedah",
+    "description": "عرض ميسر وموثق لأركان الإيمان الستة وأصول العقيدة الإسلامية بأسلوب واضح مناسب لطلبة العلم وعموم القراء.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Usool_Al-Iman.pdf",
+    "pagesCount": 344,
+    "sizeLabel": "4.8 MB"
+  },
+  {
+    "id": "aqeedah_wasitiyyah",
+    "title": "العقيدة الواسطية",
+    "author": "شيخ الإسلام أحمد بن تيمية",
+    "category": "aqeedah",
+    "description": "رسالة موجزة محررة في أصول الإيمان بالله وأسمائه وصفاته واليوم الآخر وموقف أهل السنة من الصحابة والأئمة.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Aqeedah_Al-Wasitiyyah.pdf",
+    "pagesCount": 76,
+    "sizeLabel": "1.5 MB"
+  },
+  {
+    "id": "al_fiqh_al_muyassar",
+    "title": "الفقه الميسر في ضوء الكتاب والسنة",
+    "author": "نخبة من العلماء — مجمع الملك فهد",
+    "category": "fiqh",
+    "description": "كتاب فقهي شامل وميسر في أحكام الطهارة والصلاة والزكاة والصيام والحج والمعاملات مقروناً بأدلته من الكتاب والسنة.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Fiqh_Al-Muyassar.pdf",
+    "pagesCount": 464,
+    "sizeLabel": "7.9 MB"
+  },
+  {
+    "id": "fiqh_al_sunnah",
+    "title": "فقه السنة",
+    "author": "الشيخ سيد سابق",
+    "category": "fiqh",
+    "description": "موسوعة فقهية ميسرة تعرض أحكام العبادات والمعاملات والأحوال الشخصية بأسلوب سهل مع بيان الأدلة الشرعية.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Fiqh_As-Sunnah.pdf",
+    "pagesCount": 890,
+    "sizeLabel": "15.6 MB"
+  },
+  {
+    "id": "sifat_salat_al_nabi",
+    "title": "صفة صلاة النبي ﷺ من التكبير إلى التسليم",
+    "author": "الشيخ محمد ناصر الدين الألباني",
+    "category": "fiqh",
+    "description": "بيان تفصيلي لصفة صلاة النبي ﷺ بأركانها وواجباتها وسننها وأذكارها موثقاً بالأحاديث الصحيحة.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Sifat_Salat_An-Nabi.pdf",
+    "pagesCount": 240,
+    "sizeLabel": "3.7 MB"
+  },
+  {
+    "id": "al_raheeq_al_makhtum",
+    "title": "الرحيق المختوم",
+    "author": "الشيخ صفي الرحمن المباركفوري",
+    "category": "seerah",
+    "description": "أشهر كتاب معاصر في السيرة النبوية العطرة، يتناول حياة النبي ﷺ منذ ولادته وحتى وفاته بأسلوب أدبي مشوق وتحقيق تاريخي رصين.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Raheeq_Al-Makhtum.pdf",
+    "pagesCount": 512,
+    "sizeLabel": "9.1 MB"
+  },
+  {
+    "id": "suwar_min_hayat_sahaba",
+    "title": "صور من حياة الصحابة",
+    "author": "د. عبد الرحمن رأفت الباشا",
+    "category": "seerah",
+    "description": "مواقف مؤثرة ونماذج مشرقة من سير صحابة رسول الله ﷺ وتضحياتهم في سبيل الله بأسلوب قصصي راقٍ ومؤثر.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Suwar_min_Hayat_As-Sahabah.pdf",
+    "pagesCount": 420,
+    "sizeLabel": "6.8 MB"
+  },
+  {
+    "id": "al_shamail_al_muhammadiyyah",
+    "title": "الشمائل المحمدية",
+    "author": "الإمام أبو عيسى الترمذي",
+    "category": "seerah",
+    "description": "كتاب فريد يجمع الأحاديث الصحيحة في وصف خَلْق النبي ﷺ وخُلُقه وهديه في لباسه وطعامه وعبادته ومعاشرته للناس.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Ash-Shamail_Al-Muhammadiyyah.pdf",
+    "pagesCount": 268,
+    "sizeLabel": "4.2 MB"
+  },
+  {
+    "id": "al_daa_wal_dawaa",
+    "title": "الداء والدواء (الجواب الكافي)",
+    "author": "الإمام ابن قيم الجوزية",
+    "category": "raqaiq",
+    "description": "من أعظم كتب تزكية النفوس وإصلاح القلوب، يعالج آثار الذنوب والمعاصي ويبين أثر الدعاء والاستغفار والتوبة في شفاء القلوب.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Ad-Daa_wad-Dawaa.pdf",
+    "pagesCount": 396,
+    "sizeLabel": "6.1 MB"
+  },
+  {
+    "id": "al_fawaid_ibn_qayyim",
+    "title": "الفوائد",
+    "author": "الإمام ابن قيم الجوزية",
+    "category": "raqaiq",
+    "description": "خواطر إيمانية ولطائف قرآنية وحكم نفيسة في التوكل والإخلاص ومعرفة الله وتدبر آياته وتزكية النفس.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Fawaid_Ibn_Al-Qayyim.pdf",
+    "pagesCount": 284,
+    "sizeLabel": "4.5 MB"
+  },
+  {
+    "id": "mukhtasar_madarij_salikin",
+    "title": "مختصر مدارج السالكين",
+    "author": "الإمام ابن قيم الجوزية",
+    "category": "raqaiq",
+    "description": "خلاصة ميسرة لمنازل السائرين إلى الله بين «إياك نعبد وإياك نستعين» في التوبة والإنابة والصبر والرضا والمحبة.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Mukhtasar_Madarij_As-Salikin.pdf",
+    "pagesCount": 448,
+    "sizeLabel": "7.2 MB"
+  },
+  {
+    "id": "hisn_al_muslim_pdf",
+    "title": "حصن المسلم من أذكار الكتاب والسنة",
+    "author": "الشيخ سعيد بن علي بن وهف القحطاني",
+    "category": "adhkar_dua",
+    "description": "الكتيب الأشهر والأوثق لأذكار اليوم والليلة والأدعية النبوية المأثورة في جميع أحوال المسلم ومناسباته.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Hisn_al-Muslim.pdf",
+    "pagesCount": 144,
+    "sizeLabel": "1.9 MB"
+  },
+  {
+    "id": "al_adhkar_nawawi",
+    "title": "الأذكار المنتخبة من كلام سيد الأبرار",
+    "author": "الإمام يحيى بن شرف النووي",
+    "category": "adhkar_dua",
+    "description": "موسوعة نبوية جامعة للأذكار والأدعية المأثورة وآداب الذكر والدعاء وتلاوة القرآن في سائر العبادات والأحوال.",
+    "pdfUrl": "https://d1.islamhouse.com/data/ar/ih_books/single/ar_Al-Adhkar_An-Nawawi.pdf",
+    "pagesCount": 528,
+    "sizeLabel": "8.4 MB"
+  }
+]

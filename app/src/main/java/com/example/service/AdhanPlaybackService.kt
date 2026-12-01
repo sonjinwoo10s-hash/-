@@ -406,11 +406,16 @@ class AdhanPlaybackService : Service() {
             cleanVoiceLabel
         }
 
-        val cachedMp3 = MuezzinRepository.getCachedAdhanFile(this, audioConfig.muezzinId)
+        val cachedMp3 = MuezzinRepository.getValidCachedAdhanFileOrNull(this, audioConfig.muezzinId)
         activeSources = buildList {
-            if (cachedMp3.exists() && cachedMp3.length() > 0L) add(cachedMp3.absolutePath)
             val localPath = audioConfig.localFilePath
-            if (!localPath.isNullOrBlank() && File(localPath).exists()) add(localPath)
+            if (!localPath.isNullOrBlank()) {
+                val customFile = File(localPath)
+                if (customFile.exists() && customFile.length() > 0L) {
+                    add(localPath)
+                }
+            }
+            if (cachedMp3 != null) add(cachedMp3.absolutePath)
             val remoteUrl = audioConfig.remoteUrl
             if (!remoteUrl.isNullOrBlank()) add(remoteUrl)
         }.distinct()
@@ -456,7 +461,7 @@ class AdhanPlaybackService : Service() {
                 activeMuezzinId = activeMuezzinId,
                 activeMuezzinName = activeMuezzinName,
                 status = AdhanPlaybackStatus.ERROR,
-                errorDetail = "لا يوجد ملف صوتي صالح — استخدم «تعديل الرابط / رفع صوت»"
+                errorDetail = "لا يوجد ملف صوتي صالح لهذا المؤذن"
             )
             updateMediaSessionAndNotification()
             return
@@ -619,7 +624,7 @@ class AdhanPlaybackService : Service() {
                     activeMuezzinId = activeMuezzinId,
                     activeMuezzinName = activeMuezzinName,
                     status = AdhanPlaybackStatus.ERROR,
-                    errorDetail = "تعذر تشغيل الصوت — يمكنك المحاولة مجدداً أو استبداله عبر «تعديل الرابط / رفع صوت»",
+                    errorDetail = "تعذر تشغيل صوت الأذان — تحقق من الاتصال بالإنترنت وحاول مجدداً",
                     activeStreamIndex = 0,
                     totalStreams = activeSources.size
                 )
@@ -653,7 +658,19 @@ class AdhanPlaybackService : Service() {
 
         try {
             val mp = createConfiguredMediaPlayer().apply {
-                setDataSource(source)
+                val isRemoteUrl = source.startsWith("http://", ignoreCase = true) ||
+                    source.startsWith("https://", ignoreCase = true)
+                if (!isRemoteUrl && !source.startsWith("content://", ignoreCase = true)) {
+                    val localFile = File(source)
+                    if (!localFile.exists() || !localFile.canRead() || localFile.length() == 0L) {
+                        throw IllegalStateException("Local Adhan file missing or empty")
+                    }
+                    java.io.FileInputStream(localFile).use { fis ->
+                        setDataSource(fis.fd, 0L, localFile.length())
+                    }
+                } else {
+                    setDataSource(source)
+                }
                 setOnPreparedListener { player ->
                     if (token != sessionToken) {
                         runCatching { player.release() }

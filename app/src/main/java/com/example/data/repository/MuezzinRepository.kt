@@ -1,7 +1,11 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import com.example.data.local.OfflineIslamicData
+import com.example.data.local.PersistentOfflineStorage
 import com.example.data.model.MuezzinItem
 import com.example.data.model.MuezzinRegion
 import kotlinx.coroutines.Dispatchers
@@ -10,7 +14,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -71,10 +81,37 @@ object MuezzinRepository {
         return target
     }
 
-    fun isAdhanCached(context: Context, muezzinId: String): Boolean {
-        if (muezzinId.isBlank()) return false
+    fun isNetworkAvailable(context: Context): Boolean {
+        return runCatching {
+            val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching true
+            val network = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(network) ?: return@runCatching false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+        }.getOrDefault(true)
+    }
+
+    /**
+     * Returns the verified offline cached MP3 file if it exists, is > 10 KB, and is valid audio.
+     * Automatically deletes truncated or corrupted HTML error files.
+     */
+    fun getValidCachedAdhanFileOrNull(context: Context, muezzinId: String): File? {
+        if (muezzinId.isBlank()) return null
         val file = getCachedAdhanFile(context, muezzinId)
-        return file.exists() && file.length() > 0L
+        if (!file.exists()) return null
+        if (PersistentOfflineStorage.isValidAudioFile(file)) {
+            return file
+        }
+        runCatching { file.delete() }
+        return null
+    }
+
+    fun isAdhanCached(context: Context, muezzinId: String): Boolean {
+        return getValidCachedAdhanFileOrNull(context, muezzinId) != null
     }
 
     fun getAllCachedAdhanIds(context: Context): Set<String> {
@@ -82,10 +119,14 @@ object MuezzinRepository {
         val newDir = getAdhanCacheDir(context)
         if (legacyDir.exists() && legacyDir.isDirectory) {
             legacyDir.listFiles()
-                ?.filter { it.isFile && it.extension.equals("mp3", ignoreCase = true) && it.length() > 0L }
+                ?.filter {
+                    it.isFile &&
+                        it.extension.equals("mp3", ignoreCase = true) &&
+                        PersistentOfflineStorage.isValidAudioFile(it)
+                }
                 ?.forEach { legacy ->
                     val baseName = legacy.nameWithoutExtension.removePrefix("adhan_")
-                    com.example.data.local.PersistentOfflineStorage.migrateFileIfNeeded(
+                    PersistentOfflineStorage.migrateFileIfNeeded(
                         legacy,
                         File(newDir, "adhan_$baseName.mp3")
                     )
@@ -94,7 +135,11 @@ object MuezzinRepository {
         if (!newDir.exists() || !newDir.isDirectory) return emptySet()
         return newDir.listFiles()
             ?.asSequence()
-            ?.filter { it.isFile && it.extension.equals("mp3", ignoreCase = true) && it.length() > 0L }
+            ?.filter {
+                it.isFile &&
+                    it.extension.equals("mp3", ignoreCase = true) &&
+                    PersistentOfflineStorage.isValidAudioFile(it)
+            }
             ?.map { file ->
                 val rawName = file.nameWithoutExtension
                 if (rawName.startsWith("adhan_")) rawName.removePrefix("adhan_") else rawName
@@ -169,49 +214,124 @@ object MuezzinRepository {
     }
 
     /**
-     * Downloads a Muezzin's MP3 from [url] directly into `getFilesDir()/adhan/{id}.mp3`.
+     * Atomically downloads a Muezzin's MP3 from [candidateUrls] into `filesDir/offline_adhan/adhan_{id}.mp3`.
+     * Writes to a `.tmp` file, flushes & syncs to disk, validates size > 10 KB and non-HTML header,
+     * and atomically renames to the final `.mp3` destination.
+     */
+    suspend fun downloadAdhanMp3(
+        context: Context,
+        muezzinId: String,
+        candidateUrls: List<String>
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val urls = candidateUrls
+            .map { it.trim() }
+            .filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
+        if (urls.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("رابط غير صالح"))
+        }
+
+        var lastError: Throwable? = null
+        for (url in urls) {
+            val attempt = downloadSingleAdhanMp3(context, muezzinId, url)
+            if (attempt.isSuccess) return@withContext attempt
+            lastError = attempt.exceptionOrNull()
+        }
+        Result.failure(lastError ?: IllegalStateException("فشل تنزيل ملف الصوت"))
+    }
+
+    /**
+     * Downloads a Muezzin's MP3 from [url] directly into internal storage using atomic `.tmp` -> `.mp3`.
      */
     suspend fun downloadAdhanMp3(
         context: Context,
         muezzinId: String,
         url: String
-    ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanUrl = url.trim()
-            require(cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
-                "رابط غير صالح"
-            }
+    ): Result<File> = downloadAdhanMp3(context, muezzinId, listOf(url))
 
-            val request = Request.Builder()
-                .url(cleanUrl)
-                .build()
+    private fun downloadSingleAdhanMp3(
+        context: Context,
+        muezzinId: String,
+        cleanUrl: String
+    ): Result<File> = runCatching {
+        val request = Request.Builder()
+            .url(cleanUrl)
+            .header("Accept", "audio/mpeg, audio/*;q=0.9, application/octet-stream;q=0.8")
+            .build()
 
-            val target = getCachedAdhanFile(context, muezzinId)
-            val tmp = File(target.parentFile, "${target.name}.tmp")
+        val target = getCachedAdhanFile(context, muezzinId)
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        if (tmp.exists()) runCatching { tmp.delete() }
 
+        try {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IllegalStateException("HTTP ${response.code}")
                 }
+                val contentType = response.header("Content-Type")?.lowercase(Locale.US).orEmpty()
+                if (contentType.contains("text/html") ||
+                    contentType.contains("text/plain") ||
+                    contentType.contains("application/json") ||
+                    contentType.contains("application/xml")
+                ) {
+                    throw IllegalStateException("استجابة غير صوتية ($contentType)")
+                }
                 val body = response.body ?: throw IllegalStateException("ملف فارغ")
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { output ->
-                        input.copyTo(output)
+                BufferedInputStream(body.byteStream(), 16 * 1024).use { input ->
+                    FileOutputStream(tmp).use { fos ->
+                        BufferedOutputStream(fos, 16 * 1024).use { bos ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                bos.write(buffer, 0, read)
+                            }
+                            bos.flush()
+                        }
+                        runCatching { fos.fd.sync() }
                     }
                 }
             }
 
-            if (!tmp.exists() || tmp.length() == 0L) {
-                tmp.delete()
-                throw IllegalStateException("فشل تنزيل ملف الصوت")
+            if (!PersistentOfflineStorage.isValidAudioFile(tmp)) {
+                runCatching { tmp.delete() }
+                throw IllegalStateException("ملف الصوت تالف أو غير مكتمل")
             }
 
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
+            val moved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                    true
+                }.getOrElse {
+                    runCatching {
+                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        true
+                    }.getOrDefault(false)
+                }
+            } else {
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+            }
+
+            if (!moved) {
                 tmp.copyTo(target, overwrite = true)
-                tmp.delete()
+                runCatching { tmp.delete() }
+            }
+
+            if (!PersistentOfflineStorage.isValidAudioFile(target)) {
+                runCatching { target.delete() }
+                throw IllegalStateException("تعذر التحقق من ملف الصوت المحفوظ")
             }
             target
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
         }
     }
 

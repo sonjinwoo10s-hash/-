@@ -33,12 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -116,7 +113,6 @@ fun MuezzinLibraryModal(
     downloadingMuezzinIds: Set<String>,
     onClose: () -> Unit,
     onSyncRepo: () -> Unit,
-    onDownloadOffline: (MuezzinItem) -> Unit,
     onTogglePreview: (MuezzinItem) -> Unit,
     onSwitchFallbackStream: () -> Unit,
     onRetryAdhan: () -> Unit,
@@ -779,7 +775,6 @@ fun MuezzinLibraryModal(
                                             }
                                         },
                                         onSetFajr = { onSetFajrMuezzin(muezzin) },
-                                        onDownloadOffline = { onDownloadOffline(muezzin) },
                                         onEditAudio = { editingAudioMuezzin = muezzin },
                                         onDelete = if (muezzin.isCustom) ({ onDeleteCustomMuezzin(muezzin) }) else null
                                     )
@@ -816,7 +811,6 @@ fun MuezzinLibraryModal(
                                         }
                                     },
                                     onSetFajr = { onSetFajrMuezzin(muezzin) },
-                                    onDownloadOffline = { onDownloadOffline(muezzin) },
                                     onEditAudio = { editingAudioMuezzin = muezzin },
                                     onDelete = if (muezzin.isCustom) ({ onDeleteCustomMuezzin(muezzin) }) else null
                                 )
@@ -1000,7 +994,6 @@ private fun MuezzinCard(
     onToggleFavorite: () -> Unit,
     onSetDefault: () -> Unit,
     onSetFajr: () -> Unit,
-    onDownloadOffline: () -> Unit,
     onEditAudio: () -> Unit,
     onDelete: (() -> Unit)?
 ) {
@@ -1117,13 +1110,81 @@ private fun MuezzinCard(
 
                     Spacer(modifier = Modifier.height(5.dp))
 
-                    // Audio Source Badge: "صوت مخصص" vs "صوت افتراضي" vs "أضف ملف الصوت"
+                    // Subtle offline preparation / ready badge
                     val isCustomAudio = muezzin.isUsingCustomAudio()
+                    val hasLocalCustomFile = !muezzin.localFilePath.isNullOrBlank()
+                    val isReadyOffline = isCachedOffline || hasLocalCustomFile
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         when {
+                            isDownloadingOffline -> {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = islamic.goldSoft,
+                                    border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.65f)),
+                                    modifier = Modifier.testTag("muezzin_offline_progress_${muezzin.id}")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(11.dp),
+                                            strokeWidth = 1.8.dp,
+                                            color = islamic.goldText
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = "جاري التجهيز للأوفلاين...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = islamic.goldText
+                                        )
+                                    }
+                                }
+                            }
+                            isReadyOffline -> {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = islamic.emeraldSoft,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier.testTag("muezzin_audio_badge_${muezzin.id}")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "جاهز بدون إنترنت",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "جاهز بدون إنترنت",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                if (isCustomAudio && !muezzin.customAudioLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = muezzin.customAudioLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = islamic.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                            }
                             isCustomAudio -> {
                                 Surface(
                                     shape = RoundedCornerShape(50),
@@ -1139,47 +1200,21 @@ private fun MuezzinCard(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
-                                if (!muezzin.customAudioLabel.isNullOrBlank()) {
-                                    Text(
-                                        text = muezzin.customAudioLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = islamic.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                }
                             }
                             hasAudio -> {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = if (isCachedOffline) Color(0xFFDCFCE7) else islamic.cardAlt,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isCachedOffline) Color(0xFF15803D).copy(alpha = 0.5f) else islamic.border
-                                    ),
+                                    color = islamic.cardAlt,
+                                    border = BorderStroke(1.dp, islamic.border),
                                     modifier = Modifier.testTag("muezzin_audio_badge_${muezzin.id}")
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Text(
+                                        text = "صوت افتراضي",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = islamic.textMuted,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        if (isCachedOffline) {
-                                            Icon(
-                                                imageVector = Icons.Default.CloudDone,
-                                                contentDescription = null,
-                                                tint = Color(0xFF15803D),
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                        }
-                                        Text(
-                                            text = if (isCachedOffline) "محفوظ بدون إنترنت ✓" else "صوت افتراضي",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isCachedOffline) Color(0xFF15803D) else islamic.textMuted
-                                        )
-                                    }
+                                    )
                                 }
                             }
                             else -> {
@@ -1319,113 +1354,6 @@ private fun MuezzinCard(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Action Row 2: Offline MP3 Download (when remote URL exists) + Edit/Upload Audio
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (muezzin.primaryUrl.isNotBlank() && muezzin.localFilePath.isNullOrBlank()) {
-                    OutlinedButton(
-                        onClick = onDownloadOffline,
-                        enabled = !isDownloadingOffline,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isCachedOffline) Color(0xFF15803D).copy(alpha = 0.55f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isCachedOffline) Color(0xFFDCFCE7) else islamic.emeraldSoft,
-                            contentColor = if (isCachedOffline) Color(0xFF15803D) else MaterialTheme.colorScheme.primary
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("muezzin_download_offline_${muezzin.id}")
-                    ) {
-                        when {
-                            isDownloadingOffline -> {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "جاري التحميل...",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            isCachedOffline -> {
-                                Icon(
-                                    imageVector = Icons.Default.CloudDone,
-                                    contentDescription = "محفوظ بدون إنترنت",
-                                    tint = Color(0xFF15803D),
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "محفوظ محلياً ✓",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF15803D)
-                                )
-                            }
-                            else -> {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = "تحميل للتشغيل بدون إنترنت",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = "تحميل بدون إنترنت",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = onEditAudio,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (hasAudio) islamic.border else islamic.gold.copy(alpha = 0.85f)
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (hasAudio) islamic.cardAlt else islamic.goldSoft,
-                        contentColor = if (hasAudio) MaterialTheme.colorScheme.primary else islamic.goldText
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("muezzin_edit_audio_${muezzin.id}")
-                ) {
-                    Icon(
-                        imageVector = if (hasAudio) Icons.Default.Edit else Icons.Default.UploadFile,
-                        contentDescription = if (hasAudio) "تعديل الرابط أو رفع صوت" else "أضف ملف الصوت",
-                        tint = if (hasAudio) MaterialTheme.colorScheme.primary else islamic.goldText,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (hasAudio) "تعديل / رفع صوت" else "أضف ملف الصوت (MP3 / رابط)",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hasAudio) MaterialTheme.colorScheme.primary else islamic.goldText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }

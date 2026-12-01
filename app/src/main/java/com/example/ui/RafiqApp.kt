@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -32,11 +30,13 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -94,8 +95,8 @@ import com.example.ui.components.SurahDownloadConfirmDialog
 import com.example.ui.screens.AzkarScreen
 import com.example.ui.screens.FajrAlarmRingingScreen
 import com.example.ui.screens.FajrAlarmSettingsModal
-import com.example.ui.screens.HadithScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.IslamicLibraryScreen
 import com.example.ui.screens.MuezzinLibraryModal
 import com.example.ui.screens.PrayerTrackerScreen
 import com.example.ui.screens.QuranScreen
@@ -152,9 +153,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val favoriteAzkarCategoryKeys by viewModel.favoriteAzkarCategoryKeys.collectAsStateWithLifecycle()
     val azkarFontSize by viewModel.azkarFontSize.collectAsStateWithLifecycle()
     val tasbihState by viewModel.tasbihState.collectAsStateWithLifecycle()
-    val hadithState by viewModel.hadithState.collectAsStateWithLifecycle()
-    val favoriteHadithUids by viewModel.favoriteHadithUids.collectAsStateWithLifecycle()
-    val hadithFontSize by viewModel.hadithFontSize.collectAsStateWithLifecycle()
+    val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
     val toolsState by viewModel.toolsState.collectAsStateWithLifecycle()
     val allMuezzins by viewModel.allMuezzins.collectAsStateWithLifecycle()
     val activeDefaultMuezzin by viewModel.activeDefaultMuezzin.collectAsStateWithLifecycle()
@@ -189,7 +188,6 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val downloadingMuezzinIds by viewModel.downloadingMuezzinIds.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val aboutCopyrightOpen by viewModel.aboutCopyrightOpen.collectAsStateWithLifecycle()
-    val lastHadithResume by viewModel.lastHadithResume.collectAsStateWithLifecycle()
     val prayerTimeAdjustments by viewModel.prayerTimeAdjustments.collectAsStateWithLifecycle()
     val permissionsStatus by viewModel.permissionsStatus.collectAsStateWithLifecycle()
     val showReliabilityPrompt by viewModel.showReliabilityPrompt.collectAsStateWithLifecycle()
@@ -235,12 +233,13 @@ fun RafiqApp(viewModel: RafiqViewModel) {
         }
     }
 
-    val isFullScreenQuran = selectedTab == RafiqTab.QURAN && quranState.isMushafOpen
+    val isFullScreenQuran = (selectedTab == RafiqTab.QURAN && quranState.isMushafOpen) ||
+        (selectedTab == RafiqTab.LIBRARY && libraryState.readerSession != null)
 
     // Back press from secondary tabs returns to Home
     if (selectedTab != RafiqTab.HOME &&
         !quranState.isMushafOpen &&
-        hadithState.openBook == null &&
+        libraryState.readerSession == null &&
         azkarState.openCategoryKey == null &&
         !muezzinLibraryOpen &&
         !reciterLibraryOpen &&
@@ -331,6 +330,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                                 Text(
                                                     text = tab.label,
                                                     style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 10.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                                 )
                                             },
@@ -536,26 +538,24 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onShowToast = viewModel::emitToast
                                 )
 
-                                RafiqTab.HADITH -> HadithScreen(
-                                    state = hadithState,
+                                RafiqTab.LIBRARY -> IslamicLibraryScreen(
+                                    state = libraryState,
                                     darkMode = darkMode,
-                                    favoriteUids = favoriteHadithUids,
-                                    hadithFontSizeSp = hadithFontSize,
-                                    lastHadithResume = lastHadithResume,
-                                    onSelectSubTab = viewModel::selectHadithSubTab,
-                                    onOpenBook = viewModel::openHadithBook,
-                                    onCloseBook = viewModel::closeHadithBook,
-                                    onSaveHadithScrollIndex = viewModel::saveHadithScrollIndex,
-                                    onDownloadBook = { viewModel.downloadHadithBookOffline(it) },
-                                    onDeleteBook = viewModel::deleteHadithBookOffline,
-                                    onSearchChange = viewModel::updateHadithSearch,
-                                    onFavoritesSearchChange = viewModel::updateHadithFavoritesSearch,
-                                    onToggleFontFamily = viewModel::toggleHadithFontFamily,
-                                    onToggleExplanation = viewModel::toggleHadithExplanation,
-                                    onToggleFavorite = viewModel::toggleFavoriteHadith,
-                                    onFontSizeChange = viewModel::updateHadithFontSize,
-                                    onLoadMore = viewModel::loadMoreHadiths,
-                                    onShowToast = viewModel::emitToast
+                                    onSearchChange = viewModel::updateLibrarySearch,
+                                    onSelectCategory = viewModel::selectLibraryCategory,
+                                    onRefreshCatalog = viewModel::refreshLibraryCatalog,
+                                    onReadOnline = viewModel::openLibraryBookOnline,
+                                    onOpenOffline = viewModel::openLibraryBookOffline,
+                                    onRequestDownload = viewModel::requestDownloadLibraryBook,
+                                    onDismissDownloadConfirm = viewModel::dismissLibraryDownloadConfirm,
+                                    onConfirmDownload = viewModel::confirmDownloadLibraryBook,
+                                    onCancelDownload = viewModel::cancelLibraryDownload,
+                                    onRequestDelete = viewModel::requestDeleteLibraryBook,
+                                    onDismissDeleteConfirm = viewModel::dismissDeleteLibraryBook,
+                                    onConfirmDelete = viewModel::confirmDeleteLibraryBook,
+                                    onCloseReader = viewModel::closeLibraryBookReader,
+                                    onSaveLastPage = viewModel::saveLibraryBookLastPage,
+                                    onToggleBookmark = viewModel::toggleLibraryBookBookmark
                                 )
 
                                 RafiqTab.TOOLS -> ToolsScreen(
@@ -617,7 +617,6 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                     downloadingMuezzinIds = downloadingMuezzinIds,
                     onClose = viewModel::closeMuezzinLibrary,
                     onSyncRepo = { viewModel.syncMuezzinRepo(isAutoFirstLaunch = false) },
-                    onDownloadOffline = viewModel::downloadMuezzinForOffline,
                     onTogglePreview = viewModel::toggleAdhanPreview,
                     onSwitchFallbackStream = viewModel::switchAdhanFallbackStream,
                     onRetryAdhan = viewModel::retryAdhanPreview,
@@ -931,6 +930,6 @@ private fun tabIcon(tab: RafiqTab, selected: Boolean): ImageVector = when (tab) 
     RafiqTab.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
     RafiqTab.QURAN -> if (selected) Icons.AutoMirrored.Filled.MenuBook else Icons.AutoMirrored.Outlined.MenuBook
     RafiqTab.AZKAR -> if (selected) Icons.Filled.Schedule else Icons.Outlined.Schedule
-    RafiqTab.HADITH -> if (selected) Icons.AutoMirrored.Filled.Article else Icons.AutoMirrored.Outlined.Article
+    RafiqTab.LIBRARY -> if (selected) Icons.Filled.LocalLibrary else Icons.Outlined.LocalLibrary
     RafiqTab.TOOLS -> if (selected) Icons.Filled.Explore else Icons.Outlined.Explore
 }

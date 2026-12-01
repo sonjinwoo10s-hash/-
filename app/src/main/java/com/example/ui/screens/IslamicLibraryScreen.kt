@@ -1,0 +1,950 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LocalLibrary
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.local.OfflineIslamicData
+import com.example.data.model.LibraryBook
+import com.example.data.model.LibraryBookReadingState
+import com.example.data.model.LibraryCategory
+import com.example.data.model.LibraryDownloadProgress
+import com.example.data.model.LibraryUiState
+import com.example.data.repository.IslamicLibraryRepository
+import com.example.ui.theme.DeepGreen
+import com.example.ui.theme.EmeraldGreen
+import com.example.ui.theme.LocalIslamicColors
+import com.example.ui.theme.SoftGold
+
+@Composable
+fun IslamicLibraryScreen(
+    state: LibraryUiState,
+    darkMode: Boolean,
+    onSearchChange: (String) -> Unit,
+    onSelectCategory: (LibraryCategory) -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onReadOnline: (LibraryBook) -> Unit,
+    onOpenOffline: (LibraryBook) -> Unit,
+    onRequestDownload: (LibraryBook) -> Unit,
+    onDismissDownloadConfirm: () -> Unit,
+    onConfirmDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRequestDelete: (LibraryBook) -> Unit,
+    onDismissDeleteConfirm: () -> Unit,
+    onConfirmDelete: () -> Unit,
+    onCloseReader: () -> Unit,
+    onSaveLastPage: (bookId: String, pageIndex: Int, totalPages: Int) -> Unit,
+    onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit
+) {
+    val activeSession = state.readerSession
+    if (activeSession != null) {
+        IslamicLibraryPdfReader(
+            session = activeSession,
+            darkMode = darkMode,
+            readingState = state.readingStates[activeSession.book.id] ?: LibraryBookReadingState(),
+            isBookDownloaded = state.downloadedBookIds.contains(activeSession.book.id),
+            activeDownload = state.activeDownload,
+            onClose = onCloseReader,
+            onRequestDownloadOffline = onRequestDownload,
+            onSwitchToOffline = onOpenOffline,
+            onSaveLastPage = onSaveLastPage,
+            onToggleBookmark = onToggleBookmark
+        )
+    } else {
+        IslamicLibraryHome(
+            state = state,
+            onSearchChange = onSearchChange,
+            onSelectCategory = onSelectCategory,
+            onRefreshCatalog = onRefreshCatalog,
+            onReadOnline = onReadOnline,
+            onOpenOffline = onOpenOffline,
+            onRequestDownload = onRequestDownload,
+            onCancelDownload = onCancelDownload,
+            onRequestDelete = onRequestDelete
+        )
+    }
+
+    // Download confirmation dialog (works from both Library list & Online Reader!)
+    val pendingBook = state.pendingDownloadBook
+    if (pendingBook != null) {
+        val displaySize = state.pendingDownloadSizeLabel?.takeIf { it.isNotBlank() }
+            ?: pendingBook.sizeLabel.ifBlank { "غير محدد" }
+        AlertDialog(
+            onDismissRequest = onDismissDownloadConfirm,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "تحميل الكتاب للقراءة أوفلاين",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = pendingBook.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "المؤلف: ${pendingBook.author}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalIslamicColors.current.textMuted
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "حجم الملف: ",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (state.isFetchingHeadSize) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Text(
+                            text = displaySize,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = "سيُحفظ الكتاب داخل مساحة التطبيق الخاصة لتتمكن من قراءته لاحقاً بدون إنترنت.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = LocalIslamicColors.current.textMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDownload,
+                    modifier = Modifier.testTag("library_confirm_download_button")
+                ) {
+                    Text("بدء التحميل")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDownloadConfirm,
+                    modifier = Modifier.testTag("library_cancel_download_dialog_button")
+                ) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+
+    // Delete downloaded PDF confirmation dialog
+    val deleteBook = state.pendingDeleteBook
+    if (deleteBook != null) {
+        AlertDialog(
+            onDismissRequest = onDismissDeleteConfirm,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    tint = Color(0xFFDC2626)
+                )
+            },
+            title = {
+                Text(
+                    text = "حذف النسخة المحمّلة",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = "هل تريد حذف ملف كتاب «${deleteBook.title}» من جهازك لتوفير المساحة؟ يمكنك إعادة تحميله أو قراءته أونلاين في أي وقت.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDelete,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                    modifier = Modifier.testTag("library_confirm_delete_button")
+                ) {
+                    Text("حذف الملف", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDeleteConfirm) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun IslamicLibraryHome(
+    state: LibraryUiState,
+    onSearchChange: (String) -> Unit,
+    onSelectCategory: (LibraryCategory) -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onReadOnline: (LibraryBook) -> Unit,
+    onOpenOffline: (LibraryBook) -> Unit,
+    onRequestDownload: (LibraryBook) -> Unit,
+    onCancelDownload: () -> Unit,
+    onRequestDelete: (LibraryBook) -> Unit
+) {
+    val islamic = LocalIslamicColors.current
+
+    val normalizedQuery = remember(state.searchQuery) {
+        OfflineIslamicData.normalizeArabic(state.searchQuery.trim())
+    }
+
+    val filteredBooks = remember(
+        state.books,
+        state.selectedCategory,
+        state.downloadedBookIds,
+        normalizedQuery
+    ) {
+        state.books.filter { book ->
+            val matchesCategory = when (state.selectedCategory) {
+                LibraryCategory.ALL -> true
+                LibraryCategory.MY_LIBRARY -> state.downloadedBookIds.contains(book.id)
+                else -> book.categoryEnum() == state.selectedCategory
+            }
+            val matchesQuery = normalizedQuery.isEmpty() ||
+                OfflineIslamicData.normalizeArabic(book.title).contains(normalizedQuery) ||
+                OfflineIslamicData.normalizeArabic(book.author).contains(normalizedQuery) ||
+                OfflineIslamicData.normalizeArabic(book.description).contains(normalizedQuery)
+            matchesCategory && matchesQuery
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("islamic_library_screen"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. Emerald & Gold Library Hero Header
+        item(key = "library_hero_header") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.horizontalGradient(listOf(DeepGreen, EmeraldGreen)))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SoftGold.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalLibrary,
+                                contentDescription = "المكتبة الدينية",
+                                tint = SoftGold,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "المكتبة الدينية",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "${state.books.size} كتاباً شرعياً • ${state.downloadedBookIds.size} محمّل أوفلاين",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFFF6DC97)
+                            )
+                            if (!state.catalogStatusMessage.isNullOrBlank()) {
+                                Text(
+                                    text = state.catalogStatusMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.45f))
+                    ) {
+                        IconButton(
+                            onClick = onRefreshCatalog,
+                            enabled = !state.isRefreshingCatalog,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("library_refresh_catalog_button")
+                        ) {
+                            if (state.isRefreshingCatalog) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = SoftGold
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "تحديث فهرس المكتبة",
+                                    tint = SoftGold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Real-time Arabic Search Bar
+        item(key = "library_search_bar") {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = {
+                    Text(
+                        text = "ابحث باسم الكتاب أو المؤلف...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = islamic.textMuted
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                trailingIcon = {
+                    if (state.searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchChange("") },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "مسح البحث",
+                                tint = islamic.textMuted
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = islamic.border
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_search_input")
+            )
+        }
+
+        // 3. Filterable Category Chips (all 9 sections)
+        item(key = "library_category_chips") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+                modifier = Modifier.testTag("library_category_chips_row")
+            ) {
+                items(LibraryCategory.entries, key = { it.id }) { category ->
+                    val selected = state.selectedCategory == category
+                    val count = when (category) {
+                        LibraryCategory.ALL -> state.books.size
+                        LibraryCategory.MY_LIBRARY -> state.downloadedBookIds.size
+                        else -> state.books.count { it.categoryEnum() == category }
+                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectCategory(category) },
+                        label = {
+                            Text(
+                                text = if (category == LibraryCategory.MY_LIBRARY && count > 0) {
+                                    "${category.arabicLabel} ($count)"
+                                } else {
+                                    category.arabicLabel
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            labelColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = islamic.border,
+                            selectedBorderColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("library_chip_${category.id}")
+                    )
+                }
+            }
+        }
+
+        // 4. Loading / Empty / Book Cards
+        if (state.isLoading) {
+            item(key = "library_loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        } else if (filteredBooks.isEmpty()) {
+            item(key = "library_empty_state") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, islamic.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            tint = islamic.gold,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (state.selectedCategory == LibraryCategory.MY_LIBRARY) {
+                                "لا توجد كتب محمّلة أوفلاين بعد"
+                            } else {
+                                "لا توجد نتائج مطابقة للبحث"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (state.selectedCategory == LibraryCategory.MY_LIBRARY) {
+                                "اضغط «تحميل أوفلاين» على أي كتاب لحفظه في مكتبتك وقراءته بدون إنترنت."
+                            } else {
+                                "جرّب البحث بكلمة أخرى أو اختر تصنيف «الكل»."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = islamic.textMuted,
+                            textAlign = TextAlign.Center
+                        )
+                        if (state.selectedCategory != LibraryCategory.ALL || state.searchQuery.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    onSearchChange("")
+                                    onSelectCategory(LibraryCategory.ALL)
+                                }
+                            ) {
+                                Text("عرض جميع الكتب")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            items(filteredBooks, key = { it.id }) { book ->
+                val isDownloaded = state.downloadedBookIds.contains(book.id)
+                val localBytes = state.downloadedBookSizes[book.id]
+                val downloadProgress = state.activeDownload?.takeIf { it.bookId == book.id }
+                val readingState = state.readingStates[book.id]
+
+                LibraryBookCard(
+                    book = book,
+                    isDownloaded = isDownloaded,
+                    localFileBytes = localBytes,
+                    downloadProgress = downloadProgress,
+                    anyDownloadActive = state.activeDownload != null,
+                    readingState = readingState,
+                    onReadOnline = { onReadOnline(book) },
+                    onOpenOffline = { onOpenOffline(book) },
+                    onRequestDownload = { onRequestDownload(book) },
+                    onCancelDownload = onCancelDownload,
+                    onRequestDelete = { onRequestDelete(book) }
+                )
+            }
+        }
+
+        item(key = "library_bottom_spacer") {
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun LibraryBookCard(
+    book: LibraryBook,
+    isDownloaded: Boolean,
+    localFileBytes: Long?,
+    downloadProgress: LibraryDownloadProgress?,
+    anyDownloadActive: Boolean,
+    readingState: LibraryBookReadingState?,
+    onReadOnline: () -> Unit,
+    onOpenOffline: () -> Unit,
+    onRequestDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val islamic = LocalIslamicColors.current
+    val category = book.categoryEnum()
+    val isDownloading = downloadProgress != null
+    val resolvedSizeText = remember(localFileBytes, book.sizeLabel) {
+        if (localFileBytes != null && localFileBytes > 0L) {
+            IslamicLibraryRepository.formatFileSize(localFileBytes)
+        } else {
+            book.sizeLabel
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            width = if (isDownloaded) 1.3.dp else 1.dp,
+            color = if (isDownloaded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else islamic.border
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("library_book_card_${book.id}")
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                // Book emblem
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(if (isDownloaded) islamic.emeraldSoft else islamic.goldSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = null,
+                        tint = if (isDownloaded) MaterialTheme.colorScheme.primary else islamic.goldText,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = book.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = book.author,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = islamic.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (book.description.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = book.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Badges Row: Category + Offline Status + Pages/Size + Reading Resume
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Category Badge
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = islamic.goldSoft,
+                    border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = category.arabicLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = islamic.goldText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+
+                // Offline Downloaded Badge
+                if (isDownloaded) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = islamic.emeraldSoft,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.testTag("library_offline_badge_${book.id}")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "محمّل أوفلاين",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "محمّل أوفلاين",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                // Pages & Size metadata
+                val metaParts = buildList {
+                    if (book.pagesCount > 0) add("${book.pagesCount} ص")
+                    if (resolvedSizeText.isNotBlank()) add(resolvedSizeText)
+                }
+                if (metaParts.isNotEmpty()) {
+                    Text(
+                        text = metaParts.joinToString(" • "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = islamic.textMuted,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Resume / Bookmark info strip if user previously read this book
+            if (readingState != null && (readingState.lastPage > 0 || readingState.bookmarkedPage != null)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (readingState.lastPage > 0) {
+                        val totalLabel = if (readingState.totalPages > 0) "/${readingState.totalPages}" else ""
+                        Text(
+                            text = "آخر صفحة مقروءة: ${readingState.lastPage + 1}$totalLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (readingState.bookmarkedPage != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Bookmark,
+                                contentDescription = null,
+                                tint = islamic.goldText,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "علامة: ص ${readingState.bookmarkedPage + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = islamic.goldText
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Download Progress Bar + Cancel Button
+            if (isDownloading) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = islamic.emeraldSoft,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val pct = (downloadProgress!!.progressFraction * 100).toInt().coerceIn(0, 100)
+                            val readText = IslamicLibraryRepository.formatFileSize(downloadProgress.bytesRead)
+                            val totalText = if (downloadProgress.totalBytes > 0L) {
+                                " / ${IslamicLibraryRepository.formatFileSize(downloadProgress.totalBytes)}"
+                            } else ""
+                            Text(
+                                text = if (downloadProgress.totalBytes > 0L) {
+                                    "جاري التحميل... $pct% ($readText$totalText)"
+                                } else {
+                                    "جاري التحميل... $readText"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onCancelDownload,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("library_cancel_download_${book.id}")
+                            ) {
+                                Text(
+                                    text = "إلغاء",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFFDC2626)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        if (downloadProgress!!.totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress.progressFraction.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.White.copy(alpha = 0.6f)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.White.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Action Buttons
+            if (isDownloaded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onOpenOffline,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_open_book_${book.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "فتح الكتاب",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFFEE2E2),
+                        border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.3f))
+                    ) {
+                        IconButton(
+                            onClick = onRequestDelete,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("library_delete_book_${book.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "حذف الكتاب المحمّل",
+                                tint = Color(0xFFDC2626)
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onReadOnline,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_read_online_${book.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "قراءة أونلاين",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onRequestDownload,
+                        enabled = !anyDownloadActive,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.85f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = islamic.goldSoft,
+                            contentColor = islamic.goldText
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_download_offline_${book.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "تحميل أوفلاين",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

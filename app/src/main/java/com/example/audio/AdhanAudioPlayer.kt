@@ -39,18 +39,19 @@ class AdhanAudioPlayer(
     fun playMuezzin(muezzin: MuezzinItem) {
         // Strictly resolve ONLY this Muezzin's own audio sources:
         // 1) User-uploaded custom local file
-        // 2) Offline cached MP3 in `filesDir/adhan/{id}.mp3`
+        // 2) Verified (> 10 KB) offline cached MP3 in `filesDir/offline_adhan/adhan_{id}.mp3`
         // 3) Remote direct MP3 URL + fallback URLs
-        val cachedFile = MuezzinRepository.getCachedAdhanFile(context, muezzin.id)
+        val cachedFile = MuezzinRepository.getValidCachedAdhanFileOrNull(context, muezzin.id)
         val candidateSources = ArrayList(
             buildList {
                 if (!muezzin.localFilePath.isNullOrBlank() && File(muezzin.localFilePath).exists()) {
                     add(muezzin.localFilePath)
-                } else if (cachedFile.exists() && cachedFile.length() > 0L) {
+                } else if (cachedFile != null) {
                     add(cachedFile.absolutePath)
                     if (muezzin.primaryUrl.isNotBlank()) {
                         add(muezzin.primaryUrl)
                     }
+                    addAll(muezzin.fallbackUrls.filter { it.isNotBlank() })
                 } else {
                     if (muezzin.primaryUrl.isNotBlank()) {
                         add(muezzin.primaryUrl)

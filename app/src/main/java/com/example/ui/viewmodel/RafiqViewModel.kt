@@ -48,7 +48,14 @@ import com.example.data.model.FajrTimeCalculator
 import com.example.data.model.HadithBookCollection
 import com.example.data.model.HadithChapters
 import com.example.data.model.HisnCategory
+import com.example.data.model.LibraryBook
+import com.example.data.model.LibraryBookReadingState
+import com.example.data.model.LibraryCategory
+import com.example.data.model.LibraryDownloadProgress
 import com.example.data.model.LibraryHadith
+import com.example.data.model.LibraryReaderMode
+import com.example.data.model.LibraryReaderSession
+import com.example.data.model.LibraryUiState
 import com.example.data.model.MoshafOption
 import com.example.data.model.MuezzinAudioOverride
 import com.example.data.model.MuezzinItem
@@ -72,6 +79,7 @@ import com.example.data.remote.IslamicNetworkClient
 import com.example.data.repository.GlobalLocationConfig
 import com.example.data.repository.GlobalLocationRepository
 import com.example.data.repository.GlobalSearchResult
+import com.example.data.repository.IslamicLibraryRepository
 import com.example.data.repository.MuezzinRepository
 import com.example.data.repository.MushafPageAyah
 import com.example.data.repository.MushafPageData
@@ -119,7 +127,7 @@ enum class RafiqTab(val route: String, val label: String) {
     HOME("home", "الرئيسية"),
     QURAN("quran", "القرآن"),
     AZKAR("azkar", "الأذكار"),
-    HADITH("hadith", "الحديث"),
+    LIBRARY("library", "المكتبة الدينية"),
     TOOLS("tools", "المزيد")
 }
 
@@ -551,6 +559,15 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedTab = MutableStateFlow(RafiqTab.HOME)
     val selectedTab: StateFlow<RafiqTab> = _selectedTab.asStateFlow()
 
+    // Islamic Digital Library ("المكتبة الدينية") state & download jobs
+    private val _libraryState = MutableStateFlow(LibraryUiState())
+    val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
+    private var libraryCatalogLoaded = false
+    private var libraryDownloadJob: Job? = null
+    private var libraryHeadSizeJob: Job? = null
+    @Volatile
+    private var libraryDownloadCancelled = false
+
     private val _selectedCity = MutableStateFlow(OfflineIslamicData.cities.first())
     val selectedCity: StateFlow<CityOption> = _selectedCity.asStateFlow()
 
@@ -855,8 +872,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                                 muezzinCatalogLoaded = true
                             }
                         }
+                        _cachedAdhanIds.value = MuezzinRepository.getAllCachedAdhanIds(appCtx)
                     }
                 }
+                autoDownloadSelectedMuezzinsIfPending()
                 refreshPrayerTrackerState()
                 PrayerTimesWidgetProvider.scheduleDebouncedWidgetUpdate(appCtx, delayMs = 600L)
                 // One-time startup reliability check: prompt once if battery optimization or exact alarms missing
@@ -956,9 +975,6 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTab.value = tab
 
         // Auto-release heavy in-memory arrays when navigating away so GC frees RAM on 2GB-3GB devices
-        if (previous == RafiqTab.HADITH && tab != RafiqTab.HADITH) {
-            releaseHadithMemory()
-        }
         if (previous == RafiqTab.AZKAR && tab != RafiqTab.AZKAR) {
             releaseAzkarMemory()
         }
@@ -971,8 +987,8 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             if (offlineMushafBook == null) ensureOfflineMushafLoaded(forceRetry = false)
         } else if (tab == RafiqTab.AZKAR) {
             onAzkarTabOpened()
-        } else if (tab == RafiqTab.HADITH) {
-            onHadithLibraryOpened()
+        } else if (tab == RafiqTab.LIBRARY) {
+            onLibraryTabOpened()
         }
     }
 
@@ -3571,12 +3587,15 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     if (cachedList.isNotEmpty()) {
                         _repoMuezzins.value = cachedList
                         _muezzinRepoStatus.value = "محفوظ محلياً (${cachedList.size} مؤذن)"
+                        autoDownloadSelectedMuezzinsIfPending()
                     } else {
                         syncMuezzinRepo(isAutoFirstLaunch = true)
                     }
                 } else {
                     syncMuezzinRepo(isAutoFirstLaunch = true)
                 }
+            } else {
+                autoDownloadSelectedMuezzinsIfPending()
             }
         }
     }
@@ -3598,6 +3617,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _muezzinRepoStatus.value = "تم التحديث (${syncedList.size} مؤذن)"
                 emitToast("تم تحديث قائمة المؤذنين: تم تحميل ${syncedList.size} مؤذناً")
+                autoDownloadSelectedMuezzinsIfPending()
             }.onFailure {
                 // Cleanly fall back to offline cache without crashing
                 val cached = MuezzinRepository.loadCachedCatalog(appCtx)
@@ -3621,27 +3641,100 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun downloadMuezzinForOffline(muezzin: MuezzinItem) {
-        val url = muezzin.primaryUrl.trim()
-        if (url.isBlank()) {
-            emitToast("لا يوجد رابط MP3 مباشر لهذا المؤذن للتحميل")
+    /**
+     * Automatically prepares a selected Muezzin's Adhan MP3 for offline playback in internal storage
+     * (`filesDir/offline_adhan/`). Uses atomic `.tmp` -> `.mp3` download and >10 KB audio validation.
+     * If offline or download fails, keeps the selection saved and shows a brief non-blocking notice.
+     */
+    private fun autoDownloadMuezzinIfNeeded(
+        muezzin: MuezzinItem,
+        showOfflineNotice: Boolean,
+        selectedSuccessToast: String? = null
+    ) {
+        val appCtx = getApplication<Application>().applicationContext
+        val hasLocalCustomFile = !muezzin.localFilePath.isNullOrBlank() && File(muezzin.localFilePath).exists()
+        if (hasLocalCustomFile) {
+            selectedSuccessToast?.let(::emitToast)
             return
         }
-        if (_downloadingMuezzinIds.value.contains(muezzin.id)) return
+
+        val candidateUrls = buildList {
+            if (muezzin.primaryUrl.isNotBlank()) add(muezzin.primaryUrl.trim())
+            addAll(muezzin.fallbackUrls.map { it.trim() }.filter { it.isNotBlank() })
+        }.distinct()
+        if (candidateUrls.isEmpty()) {
+            selectedSuccessToast?.let(::emitToast)
+            return
+        }
 
         viewModelScope.launch {
+            val alreadyCached = withContext(Dispatchers.IO) {
+                MuezzinRepository.isAdhanCached(appCtx, muezzin.id)
+            }
+            if (alreadyCached) {
+                if (!_cachedAdhanIds.value.contains(muezzin.id)) {
+                    _cachedAdhanIds.update { it + muezzin.id }
+                }
+                selectedSuccessToast?.let(::emitToast)
+                return@launch
+            }
+
+            if (_downloadingMuezzinIds.value.contains(muezzin.id)) {
+                selectedSuccessToast?.let(::emitToast)
+                return@launch
+            }
+
+            val online = withContext(Dispatchers.IO) {
+                MuezzinRepository.isNetworkAvailable(appCtx)
+            }
+            if (!online) {
+                if (showOfflineNotice) {
+                    emitToast("سيتم تحميل صوت المؤذن تلقائياً عند توفر الإنترنت")
+                }
+                return@launch
+            }
+
+            selectedSuccessToast?.let(::emitToast)
             _downloadingMuezzinIds.update { it + muezzin.id }
-            val appCtx = getApplication<Application>().applicationContext
-            val result = MuezzinRepository.downloadAdhanMp3(appCtx, muezzin.id, url)
+            val result = MuezzinRepository.downloadAdhanMp3(appCtx, muezzin.id, candidateUrls)
             _downloadingMuezzinIds.update { it - muezzin.id }
 
             result.onSuccess {
                 _cachedAdhanIds.value = withContext(Dispatchers.IO) {
                     MuezzinRepository.getAllCachedAdhanIds(appCtx)
                 }
-                emitToast("تم تحميل أذان ${muezzin.name} للتشغيل بدون إنترنت ✓")
             }.onFailure {
-                emitToast("تعذّر تحميل صوت ${muezzin.name}، تأكد من الاتصال بالإنترنت")
+                if (showOfflineNotice) {
+                    emitToast("سيتم تحميل صوت المؤذن تلقائياً عند توفر الإنترنت")
+                }
+            }
+        }
+    }
+
+    /**
+     * Silently downloads any currently selected muezzins (default, Fajr, or per-prayer) that were
+     * chosen while offline and are not yet cached in internal storage.
+     */
+    private fun autoDownloadSelectedMuezzinsIfPending() {
+        val appCtx = getApplication<Application>().applicationContext
+        val selectedIds = buildSet {
+            add(_defaultMuezzinId.value)
+            if (_useDedicatedFajrAdhan.value) add(_fajrMuezzinId.value)
+            if (_perPrayerMuezzinEnabled.value) addAll(_perPrayerMuezzinIds.value.values)
+        }.filter { it.isNotBlank() }
+
+        if (selectedIds.isEmpty()) return
+
+        viewModelScope.launch {
+            val online = withContext(Dispatchers.IO) {
+                MuezzinRepository.isNetworkAvailable(appCtx)
+            }
+            if (!online) return@launch
+
+            val catalog = allMuezzins.value
+            selectedIds.forEach { id ->
+                val item = catalog.find { it.id == id } ?: return@forEach
+                autoDownloadMuezzinIfNeeded(item, showOfflineNotice = false)
             }
         }
     }
@@ -3678,7 +3771,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             prefs.setDefaultMuezzinId(muezzin.id)
         }
         if (muezzin.hasAudioSource()) {
-            emitToast("تم تعيين ${muezzin.name} كأذان افتراضي")
+            autoDownloadMuezzinIfNeeded(
+                muezzin = muezzin,
+                showOfflineNotice = true,
+                selectedSuccessToast = "تم تعيين ${muezzin.name} كأذان افتراضي"
+            )
         } else {
             emitToast("تم تعيين ${muezzin.name} — اضغط «أضف ملف الصوت» لإرفاق ملف MP3 أو رابط")
         }
@@ -3696,7 +3793,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             prefs.setUseDedicatedFajrAdhan(true)
         }
         if (muezzin.hasAudioSource()) {
-            emitToast("تم تعيين ${muezzin.name} لأذان الفجر")
+            autoDownloadMuezzinIfNeeded(
+                muezzin = muezzin,
+                showOfflineNotice = true,
+                selectedSuccessToast = "تم تعيين ${muezzin.name} لأذان الفجر"
+            )
         } else {
             emitToast("تم تعيين ${muezzin.name} للفجر — اضغط «أضف ملف الصوت» لإرفاق ملف MP3 أو رابط")
         }
@@ -3709,6 +3810,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         PrayerAlarmScheduler.scheduleAllPrayers(appCtx)
         viewModelScope.launch {
             prefs.setUseDedicatedFajrAdhan(enabled)
+        }
+        if (enabled) {
+            autoDownloadSelectedMuezzinsIfPending()
         }
     }
 
@@ -3730,7 +3834,15 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _perPrayerMuezzinIds.value = PrayerScheduleStore.getPerPrayerMuezzinIds(appCtx)
         PrayerAlarmScheduler.scheduleAllPrayers(appCtx)
         val pArabic = PrayerScheduleStore.prayerOrder.find { it.first == prayerKey }?.second ?: prayerKey
-        emitToast("تم تعيين ${muezzin.name} لصلاة $pArabic")
+        if (muezzin.hasAudioSource()) {
+            autoDownloadMuezzinIfNeeded(
+                muezzin = muezzin,
+                showOfflineNotice = true,
+                selectedSuccessToast = "تم تعيين ${muezzin.name} لصلاة $pArabic"
+            )
+        } else {
+            emitToast("تم تعيين ${muezzin.name} لصلاة $pArabic")
+        }
     }
 
     fun addCustomMuezzinFromUrl(name: String, url: String, isFajr: Boolean) {
@@ -4465,11 +4577,335 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _appUpdateState.update { it.copy(stage = AppUpdateDialogStage.NONE, errorMessage = null) }
     }
 
+    // =========================================================================
+    // MODULE H: ISLAMIC DIGITAL LIBRARY ("المكتبة الدينية") + PDF READER
+    // =========================================================================
+
+    fun onLibraryTabOpened() {
+        val appCtx = getApplication<Application>().applicationContext
+        if (libraryCatalogLoaded && _libraryState.value.books.isNotEmpty()) {
+            viewModelScope.launch {
+                val sizes = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+                }
+                val states = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getAllReadingStates(appCtx, _libraryState.value.books.map { it.id })
+                }
+                _libraryState.update {
+                    it.copy(
+                        downloadedBookIds = sizes.keys,
+                        downloadedBookSizes = sizes,
+                        readingStates = states
+                    )
+                }
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _libraryState.update { it.copy(isLoading = true, errorMessage = null) }
+            val books = IslamicLibraryRepository.loadCatalog(appCtx)
+            val sizes = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+            }
+            val states = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.getAllReadingStates(appCtx, books.map { it.id })
+            }
+            libraryCatalogLoaded = books.isNotEmpty()
+            _libraryState.update {
+                it.copy(
+                    books = books,
+                    isLoading = false,
+                    downloadedBookIds = sizes.keys,
+                    downloadedBookSizes = sizes,
+                    readingStates = states
+                )
+            }
+        }
+    }
+
+    fun updateLibrarySearch(query: String) {
+        _libraryState.update { it.copy(searchQuery = query) }
+    }
+
+    fun selectLibraryCategory(category: LibraryCategory) {
+        _libraryState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun refreshLibraryCatalog() {
+        if (_libraryState.value.isRefreshingCatalog) return
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            _libraryState.update { it.copy(isRefreshingCatalog = true) }
+            val result = IslamicLibraryRepository.refreshCatalogFromRemote(appCtx)
+            result.onSuccess { books ->
+                val sizes = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+                }
+                val states = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getAllReadingStates(appCtx, books.map { it.id })
+                }
+                _libraryState.update {
+                    it.copy(
+                        books = books,
+                        downloadedBookIds = sizes.keys,
+                        downloadedBookSizes = sizes,
+                        readingStates = states,
+                        isRefreshingCatalog = false,
+                        catalogStatusMessage = "تم تحديث الفهرس (${books.size} كتاباً)"
+                    )
+                }
+                emitToast("تم تحديث فهرس المكتبة الدينية (${books.size} كتاباً)")
+            }.onFailure {
+                _libraryState.update {
+                    it.copy(
+                        isRefreshingCatalog = false,
+                        catalogStatusMessage = "الفهرس المحلي جاهز (${it.books.size} كتاباً)"
+                    )
+                }
+                emitToast("تعذّر التحديث من الإنترنت — تم الإبقاء على الفهرس المحلي")
+            }
+        }
+    }
+
+    fun requestDownloadLibraryBook(book: LibraryBook) {
+        if (_libraryState.value.activeDownload != null) {
+            emitToast("يوجد تحميل قيد التنفيذ حالياً، يرجى الانتظار أو إلغاءه")
+            return
+        }
+        libraryHeadSizeJob?.cancel()
+        _libraryState.update {
+            it.copy(
+                pendingDownloadBook = book,
+                pendingDownloadSizeLabel = book.sizeLabel,
+                isFetchingHeadSize = true
+            )
+        }
+        libraryHeadSizeJob = viewModelScope.launch {
+            val bytes = IslamicLibraryRepository.fetchRemoteFileSizeBytes(book.pdfUrl)
+            val resolvedLabel = if (bytes != null && bytes > 0L) {
+                IslamicLibraryRepository.formatFileSize(bytes)
+            } else {
+                book.sizeLabel
+            }
+            _libraryState.update { state ->
+                if (state.pendingDownloadBook?.id == book.id) {
+                    state.copy(
+                        pendingDownloadSizeLabel = resolvedLabel,
+                        isFetchingHeadSize = false
+                    )
+                } else state
+            }
+        }
+    }
+
+    fun dismissLibraryDownloadConfirm() {
+        libraryHeadSizeJob?.cancel()
+        _libraryState.update {
+            it.copy(
+                pendingDownloadBook = null,
+                pendingDownloadSizeLabel = null,
+                isFetchingHeadSize = false
+            )
+        }
+    }
+
+    fun confirmDownloadLibraryBook() {
+        val book = _libraryState.value.pendingDownloadBook ?: return
+        dismissLibraryDownloadConfirm()
+
+        val appCtx = getApplication<Application>().applicationContext
+        libraryDownloadJob?.cancel()
+        libraryDownloadCancelled = false
+        _libraryState.update {
+            it.copy(
+                activeDownload = LibraryDownloadProgress(bookId = book.id, bytesRead = 0L, totalBytes = -1L, progressFraction = 0f)
+            )
+        }
+
+        libraryDownloadJob = viewModelScope.launch {
+            val result = IslamicLibraryRepository.downloadBookPdf(
+                context = appCtx,
+                book = book,
+                isCancelled = { libraryDownloadCancelled },
+                onProgress = { bytesRead, totalBytes ->
+                    val frac = if (totalBytes > 0L) {
+                        (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    _libraryState.update { state ->
+                        if (state.activeDownload?.bookId == book.id) {
+                            state.copy(
+                                activeDownload = LibraryDownloadProgress(
+                                    bookId = book.id,
+                                    bytesRead = bytesRead,
+                                    totalBytes = totalBytes,
+                                    progressFraction = frac
+                                )
+                            )
+                        } else state
+                    }
+                }
+            )
+
+            _libraryState.update { it.copy(activeDownload = null) }
+
+            result.onSuccess { file ->
+                val sizes = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+                }
+                _libraryState.update { state ->
+                    state.copy(
+                        downloadedBookIds = sizes.keys,
+                        downloadedBookSizes = sizes
+                    )
+                }
+                emitToast("تم تحميل «${book.title}» بنجاح للقراءة أوفلاين ✓ (${IslamicLibraryRepository.formatFileSize(file.length())})")
+            }.onFailure { err ->
+                if (libraryDownloadCancelled || err is kotlinx.coroutines.CancellationException) {
+                    emitToast("تم إلغاء تحميل «${book.title}»")
+                } else {
+                    emitToast(err.message ?: "تعذّر تحميل الكتاب، تأكد من الاتصال بالإنترنت")
+                }
+            }
+        }
+    }
+
+    fun cancelLibraryDownload() {
+        libraryDownloadCancelled = true
+        libraryDownloadJob?.cancel()
+        _libraryState.update { it.copy(activeDownload = null) }
+    }
+
+    fun requestDeleteLibraryBook(book: LibraryBook) {
+        _libraryState.update { it.copy(pendingDeleteBook = book) }
+    }
+
+    fun dismissDeleteLibraryBook() {
+        _libraryState.update { it.copy(pendingDeleteBook = null) }
+    }
+
+    fun confirmDeleteLibraryBook() {
+        val book = _libraryState.value.pendingDeleteBook ?: return
+        val appCtx = getApplication<Application>().applicationContext
+        _libraryState.update { it.copy(pendingDeleteBook = null) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.deleteDownloadedBook(appCtx, book.id)
+            }
+            val sizes = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+            }
+            _libraryState.update { state ->
+                val closeIfViewing = state.readerSession?.let {
+                    it.book.id == book.id && it.mode == LibraryReaderMode.OFFLINE_PDF
+                } == true
+                state.copy(
+                    downloadedBookIds = sizes.keys,
+                    downloadedBookSizes = sizes,
+                    readerSession = if (closeIfViewing) null else state.readerSession
+                )
+            }
+            emitToast("تم حذف النسخة المحمّلة من «${book.title}»")
+        }
+    }
+
+    fun openLibraryBookOffline(book: LibraryBook) {
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val validFile = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.getValidBookPdfOrNull(appCtx, book.id)
+            }
+            if (validFile != null) {
+                val rState = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getReadingState(appCtx, book.id)
+                }
+                _libraryState.update { state ->
+                    state.copy(
+                        readingStates = state.readingStates + (book.id to rState),
+                        readerSession = LibraryReaderSession(
+                            book = book,
+                            mode = LibraryReaderMode.OFFLINE_PDF,
+                            localFilePath = validFile.absolutePath
+                        )
+                    )
+                }
+            } else {
+                // File was missing or corrupted — refresh state and inform user
+                val sizes = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+                }
+                _libraryState.update {
+                    it.copy(
+                        downloadedBookIds = sizes.keys,
+                        downloadedBookSizes = sizes
+                    )
+                }
+                emitToast("ملف الكتاب غير مكتمل أو تالف، يرجى إعادة التحميل")
+            }
+        }
+    }
+
+    fun openLibraryBookOnline(book: LibraryBook) {
+        if (book.pdfUrl.isBlank()) {
+            emitToast("لا يوجد رابط صالح لهذا الكتاب")
+            return
+        }
+        _libraryState.update {
+            it.copy(
+                readerSession = LibraryReaderSession(
+                    book = book,
+                    mode = LibraryReaderMode.ONLINE_WEBVIEW,
+                    localFilePath = null
+                )
+            )
+        }
+    }
+
+    fun closeLibraryBookReader() {
+        _libraryState.update { it.copy(readerSession = null) }
+    }
+
+    fun saveLibraryBookLastPage(bookId: String, pageIndex: Int, totalPages: Int) {
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            IslamicLibraryRepository.saveLastReadPage(appCtx, bookId, pageIndex, totalPages)
+        }
+        _libraryState.update { state ->
+            val prev = state.readingStates[bookId] ?: LibraryBookReadingState()
+            val updated = prev.copy(
+                lastPage = pageIndex.coerceAtLeast(0),
+                totalPages = if (totalPages > 0) totalPages else prev.totalPages
+            )
+            state.copy(readingStates = state.readingStates + (bookId to updated))
+        }
+    }
+
+    fun toggleLibraryBookBookmark(bookId: String, pageIndex: Int) {
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val nextBookmark = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.toggleBookmarkPage(appCtx, bookId, pageIndex)
+            }
+            _libraryState.update { state ->
+                val prev = state.readingStates[bookId] ?: LibraryBookReadingState()
+                state.copy(
+                    readingStates = state.readingStates + (bookId to prev.copy(bookmarkedPage = nextBookmark))
+                )
+            }
+            emitToast(
+                if (nextBookmark != null) "تم حفظ علامة مرجعية في صفحة ${nextBookmark + 1}"
+                else "تمت إزالة العلامة المرجعية"
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         countdownJob?.cancel()
         appUpdateDownloadJob?.cancel()
         surahSizeProbeJob?.cancel()
+        libraryDownloadJob?.cancel()
+        libraryHeadSizeJob?.cancel()
         // Do NOT kill active background Quran or Adhan foreground services on ViewModel clear
         // so playback survives Activity recreation / backgrounding; cleanly release idle/buffering players.
         runCatching { QuranMediaEngine.releaseIfNotPlaying() }
