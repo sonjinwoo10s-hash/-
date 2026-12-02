@@ -1,95 +1,119 @@
 package com.example.data.model
 
-enum class HadithBookCollection(
-    val id: String,
-    val arabicTitle: String,
-    val shortTitle: String,
+/**
+ * Dynamic Hadith book entry loaded from `adhan-repo/hadith/hadith_index.json`
+ * (cached locally in `filesDir/hadith/hadith_index.json` with built-in offline fallback).
+ */
+data class HadithBookItem(
+    val slug: String,
+    val title: String,
     val author: String,
-    val subtitle: String,
-    val editionFile: String,
-    val expectedCount: Int,
-    val estimatedBytes: Long,
-    val autoDownloadOnFirstOpen: Boolean = false
+    val sizeLabel: String = "",
+    val url: String = "",
+    val subtitle: String = "",
+    val expectedCount: Int = 0
 ) {
-    NAWAWI(
-        id = "nawawi",
-        arabicTitle = "الأربعون النووية",
-        shortTitle = "الأربعون النووية",
-        author = "الإمام يحيى بن شرف النووي",
-        subtitle = "جوامع الكلم وأصول الدين الإسلامي",
-        editionFile = "ara-nawawi.min.json",
-        expectedCount = 42,
-        estimatedBytes = 95_000L,
-        autoDownloadOnFirstOpen = true
-    ),
-    BUKHARI(
-        id = "bukhari",
-        arabicTitle = "صحيح البخاري",
-        shortTitle = "البخاري",
-        author = "الإمام محمد بن إسماعيل البخاري",
-        subtitle = "أصح الكتب بعد كتاب الله عز وجل",
-        editionFile = "ara-bukhari.min.json",
-        expectedCount = 7563,
-        estimatedBytes = 8_400_000L
-    ),
-    MUSLIM(
-        id = "muslim",
-        arabicTitle = "صحيح مسلم",
-        shortTitle = "مسلم",
-        author = "الإمام مسلم بن الحجاج النيسابوري",
-        subtitle = "الجامع الصحيح المسند من حديث رسول الله ﷺ",
-        editionFile = "ara-muslim.min.json",
-        expectedCount = 7563,
-        estimatedBytes = 7_600_000L
-    ),
-    ABUDAWUD(
-        id = "abudawud",
-        arabicTitle = "سنن أبي داود",
-        shortTitle = "أبو داود",
-        author = "الإمام سليمان بن الأشعث السجستاني",
-        subtitle = "من أمهات كتب السنن والأحكام الفقهية",
-        editionFile = "ara-abudawud.min.json",
-        expectedCount = 5274,
-        estimatedBytes = 5_400_000L
-    ),
-    TIRMIDHI(
-        id = "tirmidhi",
-        arabicTitle = "جامع الترمذي",
-        shortTitle = "الترمذي",
-        author = "الإمام محمد بن عيسى الترمذي",
-        subtitle = "الجامع الكبير في السنن والعلل والفقه",
-        editionFile = "ara-tirmidhi.min.json",
-        expectedCount = 3956,
-        estimatedBytes = 4_800_000L
-    ),
-    NASAI(
-        id = "nasai",
-        arabicTitle = "سنن النسائي",
-        shortTitle = "النسائي",
-        author = "الإمام أحمد بن شعيب النسائي",
-        subtitle = "المجتبى من السنن الصغرى",
-        editionFile = "ara-nasai.min.json",
-        expectedCount = 5758,
-        estimatedBytes = 5_600_000L
-    ),
-    IBNMAJAH(
-        id = "ibnmajah",
-        arabicTitle = "سنن ابن ماجه",
-        shortTitle = "ابن ماجه",
-        author = "الإمام محمد بن يزيد بن ماجه القزويني",
-        subtitle = "سادس الكتب الستة في السنة النبوية",
-        editionFile = "ara-ibnmajah.min.json",
-        expectedCount = 4341,
-        estimatedBytes = 4_300_000L
-    );
+    /** Stable normalized identifier matching legacy IDs (e.g., "ara-bukhari" -> "bukhari"). */
+    val normalizedId: String
+        get() = slug.trim().lowercase().removePrefix("ara-").removeSuffix(".min.json").removeSuffix(".json")
 
     companion object {
-        fun fromId(id: String): HadithBookCollection? = entries.find { it.id == id }
+        /**
+         * Built-in offline fallback catalog used only if the device has never fetched
+         * `hadith_index.json` yet and starts completely offline.
+         */
+        val DEFAULT_FALLBACK_CATALOG: List<HadithBookItem> = listOf(
+            HadithBookItem(
+                slug = "ara-bukhari",
+                title = "صحيح البخاري",
+                author = "الإمام محمد بن إسماعيل البخاري",
+                sizeLabel = "8.4 MB",
+                subtitle = "أصح الكتب بعد كتاب الله عز وجل",
+                expectedCount = 7563
+            ),
+            HadithBookItem(
+                slug = "ara-muslim",
+                title = "صحيح مسلم",
+                author = "الإمام مسلم بن الحجاج النيسابوري",
+                sizeLabel = "7.6 MB",
+                subtitle = "الجامع الصحيح المسند من حديث رسول الله ﷺ",
+                expectedCount = 7563
+            ),
+            HadithBookItem(
+                slug = "ara-abudawud",
+                title = "سنن أبي داود",
+                author = "الإمام سليمان بن الأشعث السجستاني",
+                sizeLabel = "5.4 MB",
+                subtitle = "من أمهات كتب السنن والأحكام الفقهية",
+                expectedCount = 5274
+            ),
+            HadithBookItem(
+                slug = "ara-tirmidhi",
+                title = "جامع الترمذي",
+                author = "الإمام محمد بن عيسى الترمذي",
+                sizeLabel = "4.8 MB",
+                subtitle = "الجامع الكبير في السنن والعلل والفقه",
+                expectedCount = 3956
+            ),
+            HadithBookItem(
+                slug = "ara-nasai",
+                title = "سنن النسائي",
+                author = "الإمام أحمد بن شعيب النسائي",
+                sizeLabel = "5.6 MB",
+                subtitle = "المجتبى من السنن الصغرى",
+                expectedCount = 5758
+            ),
+            HadithBookItem(
+                slug = "ara-ibnmajah",
+                title = "سنن ابن ماجه",
+                author = "الإمام محمد بن يزيد بن ماجه القزويني",
+                sizeLabel = "4.3 MB",
+                subtitle = "سادس الكتب الستة في السنة النبوية",
+                expectedCount = 4341
+            )
+        )
     }
 }
 
+/**
+ * Legacy enum retained for built-in offline enrichment (narrators & explanations for famous hadiths).
+ */
+enum class HadithBookCollection(
+    val id: String,
+    val arabicTitle: String
+) {
+    NAWAWI("nawawi", "الأربعون النووية"),
+    BUKHARI("bukhari", "صحيح البخاري"),
+    MUSLIM("muslim", "صحيح مسلم"),
+    ABUDAWUD("abudawud", "سنن أبي داود"),
+    TIRMIDHI("tirmidhi", "جامع الترمذي"),
+    NASAI("nasai", "سنن النسائي"),
+    IBNMAJAH("ibnmajah", "سنن ابن ماجه");
+
+    companion object {
+        fun fromSlugOrId(raw: String): HadithBookCollection? {
+            val clean = raw.trim().lowercase()
+                .removePrefix("ara-")
+                .removeSuffix(".min.json")
+                .removeSuffix(".json")
+            return entries.find { it.id == clean }
+        }
+    }
+}
+
+data class HadithSection(
+    val number: String,
+    val title: String,
+    val hadithCount: Int
+)
+
+data class ParsedHadithBook(
+    val sections: List<HadithSection>,
+    val hadiths: List<LibraryHadith>
+)
+
 data class OfflineHadithBookMeta(
-    val bookId: String,
+    val bookSlug: String,
     val isDownloaded: Boolean,
     val actualCount: Int,
     val fileSizeBytes: Long
@@ -139,12 +163,18 @@ object HadithChapters {
 }
 
 data class LibraryHadith(
-    val uid: String, // e.g. "bukhari_1"
-    val book: HadithBookCollection,
+    val uid: String, // e.g. "ara-bukhari_1"
+    val bookSlug: String,
+    val bookTitle: String,
     val number: Int,
-    val chapter: String,
-    val title: String,
-    val narrator: String,
+    val arabicNumber: Int = number,
+    val sectionNumber: String = "",
+    val sectionTitle: String = "",
+    val referenceBook: Int = 0,
+    val referenceHadith: Int = 0,
+    val chapter: String = HadithChapters.GENERAL,
+    val title: String = "",
+    val narrator: String = "",
     val text: String,
     val explanation: String = "",
     val source: String,

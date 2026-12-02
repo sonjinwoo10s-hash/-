@@ -140,39 +140,6 @@ interface Mp3QuranApi {
     suspend fun getReciters(@Query("language") language: String = "ar"): Mp3QuranRecitersResponse
 }
 
-// ---- jsDelivr Hadith API (fawazahmed0/hadith-api) ----
-
-@JsonClass(generateAdapter = true)
-data class HadithCdnResponse(
-    val metadata: HadithCdnMetadata? = null,
-    val hadiths: List<HadithCdnEntry> = emptyList()
-)
-
-@JsonClass(generateAdapter = true)
-data class HadithCdnMetadata(
-    val name: String? = null,
-    val sections: Map<String, String>? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class HadithCdnReference(
-    val book: Int? = null,
-    val hadith: Int? = null
-)
-
-@JsonClass(generateAdapter = true)
-data class HadithCdnEntry(
-    val hadithnumber: Double = 0.0,
-    val arabicnumber: Double? = null,
-    val text: String? = null,
-    val reference: HadithCdnReference? = null
-)
-
-interface HadithCdnApi {
-    @GET("gh/fawazahmed0/hadith-api@1/editions/{edition}.min.json")
-    suspend fun getCollection(@Path("edition") edition: String): HadithCdnResponse
-}
-
 object IslamicNetworkClient {
     val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
@@ -208,17 +175,5 @@ object IslamicNetworkClient {
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(Mp3QuranApi::class.java)
-    }
-
-    val hadithCdnApi: HadithCdnApi by lazy {
-        val hadithClient = okHttpClient.newBuilder()
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
-        Retrofit.Builder()
-            .baseUrl("https://cdn.jsdelivr.net/")
-            .client(hadithClient)
-            .addConverterFactory(MoshiConverterFactory.create(moshi))
-            .build()
-            .create(HadithCdnApi::class.java)
     }
 }

@@ -46,6 +46,8 @@ object IslamicLibraryRepository {
     private const val DEFAULT_REMOTE_CATALOG_URL =
         "https://raw.githubusercontent.com/sonjinwoo10s-hash/adhan-repo/main/library_books.json"
 
+    private const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 13)"
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -53,6 +55,12 @@ object IslamicLibraryRepository {
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", BROWSER_USER_AGENT)
+                    .build()
+                chain.proceed(req)
+            }
             .build()
     }
 
@@ -62,6 +70,12 @@ object IslamicLibraryRepository {
             .readTimeout(6, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("User-Agent", BROWSER_USER_AGENT)
+                    .build()
+                chain.proceed(req)
+            }
             .build()
     }
 
@@ -179,11 +193,10 @@ object IslamicLibraryRepository {
     }
 
     /**
-     * Loads the book catalog from cached remote JSON if available, merged/backed by bundled
-     * `assets/library_books.json` so the library always works 100% offline.
+     * Loads the book catalog from the locally cached remote `library_books.json` when available,
+     * falling back to bundled `assets/library_books.json` only when offline before first sync.
      */
     suspend fun loadCatalog(context: Context): List<LibraryBook> = withContext(Dispatchers.IO) {
-        val bundled = loadBundledCatalog(context)
         val remoteCached = runCatching {
             val cacheFile = getCachedCatalogFile(context)
             if (cacheFile.exists() && cacheFile.length() > 10L) {
@@ -191,8 +204,8 @@ object IslamicLibraryRepository {
             } else emptyList()
         }.getOrDefault(emptyList())
 
-        if (remoteCached.isEmpty()) return@withContext bundled
-        mergeCatalogs(primary = remoteCached, fallback = bundled)
+        if (remoteCached.isNotEmpty()) return@withContext remoteCached
+        loadBundledCatalog(context)
     }
 
     private fun loadBundledCatalog(context: Context): List<LibraryBook> {
@@ -204,22 +217,25 @@ object IslamicLibraryRepository {
     }
 
     /**
-     * Optional remote JSON catalog refresh so new books can be added without updating the APK.
+     * Fresh catalog sync from `adhan-repo/main/library_books.json` with `Cache-Control: no-cache`
+     * and `?t=${System.currentTimeMillis() / 300000}`, cached atomically for offline use.
      */
     suspend fun refreshCatalogFromRemote(
         context: Context,
         remoteUrl: String = DEFAULT_REMOTE_CATALOG_URL
     ): Result<List<LibraryBook>> = withContext(Dispatchers.IO) {
         runCatching {
+            val timeBucket = System.currentTimeMillis() / 300_000L
             val cacheBustedUrl = if (remoteUrl.contains("?")) {
-                "$remoteUrl&t=${System.currentTimeMillis()}"
+                "$remoteUrl&t=$timeBucket"
             } else {
-                "$remoteUrl?t=${System.currentTimeMillis()}"
+                "$remoteUrl?t=$timeBucket"
             }
             val request = Request.Builder()
                 .url(cacheBustedUrl)
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .build()
 
             val rawJson = httpClient.newCall(request).execute().use { response ->
@@ -235,29 +251,36 @@ object IslamicLibraryRepository {
                 throw IllegalStateException("قائمة الكتب فارغة")
             }
 
-            // Atomically persist remote cache
+            // Atomically persist fresh remote catalog locally
             val target = getCachedCatalogFile(context)
+            target.parentFile?.mkdirs()
             val tmp = File(target.parentFile, "$CACHED_CATALOG_FILENAME.tmp")
             tmp.writeText(rawJson, Charsets.UTF_8)
             atomicMoveFile(tmp, target)
 
-            mergeCatalogs(primary = parsed, fallback = loadBundledCatalog(context))
+            parsed
         }
     }
 
     /**
-     * Performs a lightweight HTTP HEAD request to fetch the exact remote PDF file size in bytes.
+     * Performs a lightweight HTTP HEAD request with browser User-Agent and redirect support.
+     * Gracefully returns null on 404/405 or any failure so downloads fall back to `book.sizeLabel`
+     * and proceed directly with GET.
      */
     suspend fun fetchRemoteFileSizeBytes(pdfUrl: String): Long? = withContext(Dispatchers.IO) {
         val cleanUrl = pdfUrl.trim()
         if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return@withContext null
         runCatching {
+            // Pass already-encoded pdfUrl directly without URLEncoder.encode()
             val request = Request.Builder()
                 .url(cleanUrl)
                 .head()
+                .header("User-Agent", BROWSER_USER_AGENT)
                 .build()
             headClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
+                if (response.code == 404 || response.code == 405 || !response.isSuccessful) {
+                    return@use null
+                }
                 val len = response.header("Content-Length")?.toLongOrNull()
                 if (len != null && len > MIN_VALID_PDF_BYTES) len else null
             }
@@ -336,9 +359,11 @@ object IslamicLibraryRepository {
         val tmp = File(target.parentFile, "${target.name}.tmp")
         if (tmp.exists()) runCatching { tmp.delete() }
 
+        // Pass already-encoded pdfUrl directly to OkHttp without URLEncoder.encode()
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "application/pdf, application/octet-stream;q=0.9")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/pdf, application/octet-stream;q=0.9, */*;q=0.8")
             .build()
 
         try {

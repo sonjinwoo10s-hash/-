@@ -28,12 +28,14 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,11 +60,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.HadithBookCollection
+import com.example.data.model.HadithBookItem
 import com.example.data.model.LibraryHadith
 import com.example.data.model.OfflineHadithBookMeta
 import com.example.data.repository.OfflineHadithRepository
@@ -84,13 +85,16 @@ fun HadithScreen(
     darkMode: Boolean,
     favoriteUids: Set<String>,
     hadithFontSizeSp: Float,
-    lastHadithResume: Pair<HadithBookCollection, Int>?,
+    lastHadithResume: Pair<HadithBookItem, Int>?,
     onSelectSubTab: (Int) -> Unit,
-    onOpenBook: (HadithBookCollection) -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onOpenBook: (HadithBookItem, Boolean) -> Unit,
     onCloseBook: () -> Unit,
-    onSaveHadithScrollIndex: (HadithBookCollection, Int) -> Unit,
-    onDownloadBook: (HadithBookCollection) -> Unit,
-    onDeleteBook: (HadithBookCollection) -> Unit,
+    onSelectSection: (String?) -> Unit,
+    onSetShowAllHadiths: (Boolean) -> Unit,
+    onSaveHadithScrollIndex: (HadithBookItem, Int) -> Unit,
+    onDownloadBook: (HadithBookItem) -> Unit,
+    onDeleteBook: (HadithBookItem) -> Unit,
     onSearchChange: (String) -> Unit,
     onFavoritesSearchChange: (String) -> Unit,
     onToggleFontFamily: () -> Unit,
@@ -103,7 +107,7 @@ fun HadithScreen(
     // If a specific Hadith book is open, show the dedicated Mushaf-aesthetic Book Reader
     val openedBook = state.openBook
     if (openedBook != null) {
-        val resumeIndex = if (lastHadithResume?.first == openedBook) lastHadithResume.second else 0
+        val resumeIndex = if (lastHadithResume?.first?.slug == openedBook.slug) lastHadithResume.second else 0
         HadithBookReaderView(
             book = openedBook,
             state = state,
@@ -113,6 +117,8 @@ fun HadithScreen(
             initialScrollIndex = resumeIndex,
             onScrollIndexChanged = { onSaveHadithScrollIndex(openedBook, it) },
             onBack = onCloseBook,
+            onSelectSection = onSelectSection,
+            onSetShowAllHadiths = onSetShowAllHadiths,
             onDownloadBook = onDownloadBook,
             onSearchChange = onSearchChange,
             onToggleFontFamily = onToggleFontFamily,
@@ -127,10 +133,11 @@ fun HadithScreen(
 
     val islamic = LocalIslamicColors.current
     val view = LocalView.current
-    var bookPendingDelete by remember { mutableStateOf<HadithBookCollection?>(null) }
+    var bookPendingDelete by remember { mutableStateOf<HadithBookItem?>(null) }
+    val books = state.catalogBooks
 
-    val downloadedCount = remember(state.bookStatuses) {
-        state.bookStatuses.values.count { it.isDownloaded }
+    val downloadedCount = remember(state.bookStatuses, books) {
+        books.count { state.bookStatuses[it.slug]?.isDownloaded == true }
     }
 
     Column(
@@ -172,7 +179,7 @@ fun HadithScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = "الأحاديث النبوية أوفلاين",
+                                    contentDescription = "موسوعة الحديث الشريف",
                                     tint = Color(0xFFF6DC97),
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -181,15 +188,37 @@ fun HadithScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "الأحاديث النبوية أوفلاين",
+                                text = "موسوعة الحديث الشريف",
                                 style = MaterialTheme.typography.titleMedium.copy(fontFamily = AmiriFontFamily),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
                             Text(
-                                text = "${toArabicIndicDigits(downloadedCount)} من ${toArabicIndicDigits(HadithBookCollection.entries.size)} كتب محفوظة للعمل بدون نت",
+                                text = "${toArabicIndicDigits(downloadedCount)} من ${toArabicIndicDigits(books.size)} كتب محفوظة للعمل بدون نت",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFF6DC97)
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onRefreshCatalog,
+                        enabled = !state.isLoadingCatalog,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("hadith_refresh_catalog_btn")
+                    ) {
+                        if (state.isLoadingCatalog) {
+                            CircularProgressIndicator(
+                                color = Color(0xFFF6DC97),
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "تحديث فهرس كتب الحديث",
+                                tint = Color(0xFFF6DC97)
                             )
                         }
                     }
@@ -199,7 +228,7 @@ fun HadithScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Dedicated 2-Tab Switcher: كتب الحديث (8) | المفضلة (count)
+        // Dedicated 2-Tab Switcher: كتب الحديث | المفضلة
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -209,7 +238,7 @@ fun HadithScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             HadithSubTabButton(
-                title = "كتب الحديث (${toArabicIndicDigits(HadithBookCollection.entries.size)})",
+                title = "كتب الحديث (${toArabicIndicDigits(books.size)})",
                 icon = Icons.Default.MenuBook,
                 selected = state.activeSubTab == 0,
                 testTag = "hadith_tab_books",
@@ -229,7 +258,51 @@ fun HadithScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         if (state.activeSubTab == 0) {
-            // TAB 0: 8 Authentic Hadith Books with Offline Download Manager
+            // Optional friendly Arabic retry strip if catalog refresh failed offline
+            if (!state.catalogError.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = islamic.goldSoft,
+                    border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = state.catalogError,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = islamic.goldText,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EmeraldGreen,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onRefreshCatalog)
+                                .testTag("hadith_catalog_retry_button")
+                        ) {
+                            Text(
+                                text = "إعادة المحاولة",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // TAB 0: Dynamic Hadith Books Catalog from adhan-repo with Offline Cache Manager
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 20.dp),
@@ -249,7 +322,7 @@ fun HadithScreen(
                                 .testTag("hadith_smart_resume_card")
                                 .clickable {
                                     performKeyTapHaptic(view)
-                                    onOpenBook(resumeBook)
+                                    onOpenBook(resumeBook, true)
                                 }
                         ) {
                             Row(
@@ -272,7 +345,7 @@ fun HadithScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(
-                                            text = "متابعة القراءة — ${resumeBook.arabicTitle}",
+                                            text = "متابعة القراءة — ${resumeBook.title}",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.onSurface,
@@ -303,15 +376,15 @@ fun HadithScreen(
                     }
                 }
 
-                items(HadithBookCollection.entries, key = { it.id }) { book ->
-                    val meta = state.bookStatuses[book.id]
-                    val progress = state.downloadingProgress[book.id]
+                items(books, key = { it.slug }) { book ->
+                    val meta = state.bookStatuses[book.slug]
+                    val progress = state.downloadingProgress[book.slug]
                     HadithBookOfflineCard(
                         book = book,
                         meta = meta,
                         downloadProgress = progress,
                         darkMode = darkMode,
-                        onOpen = { onOpenBook(book) },
+                        onOpen = { onOpenBook(book, false) },
                         onDownload = { onDownloadBook(book) },
                         onRequestDelete = { bookPendingDelete = book }
                     )
@@ -338,14 +411,14 @@ fun HadithScreen(
 
     // Delete Confirmation Dialog to free storage safely
     bookPendingDelete?.let { book ->
-        val sizeStr = state.bookStatuses[book.id]?.fileSizeBytes?.let {
+        val sizeStr = state.bookStatuses[book.slug]?.fileSizeBytes?.let {
             OfflineHadithRepository.formatFileSizeArabic(it)
         }.orEmpty()
         AlertDialog(
             onDismissRequest = { bookPendingDelete = null },
             title = {
                 Text(
-                    text = "حذف ${book.arabicTitle}؟",
+                    text = "حذف ${book.title}؟",
                     fontWeight = FontWeight.ExtraBold
                 )
             },
@@ -422,7 +495,7 @@ private fun HadithSubTabButton(
 
 @Composable
 private fun HadithBookOfflineCard(
-    book: HadithBookCollection,
+    book: HadithBookItem,
     meta: OfflineHadithBookMeta?,
     downloadProgress: Float?,
     darkMode: Boolean,
@@ -432,9 +505,10 @@ private fun HadithBookOfflineCard(
 ) {
     val islamic = LocalIslamicColors.current
     val isDownloaded = meta?.isDownloaded == true
-    val totalCount = meta?.actualCount ?: book.expectedCount
-    val fileSizeText = remember(meta?.fileSizeBytes) {
-        OfflineHadithRepository.formatFileSizeArabic(meta?.fileSizeBytes ?: 0L)
+    val totalCount = meta?.actualCount?.takeIf { it > 0 } ?: book.expectedCount
+    val fileSizeText = remember(meta?.fileSizeBytes, book.sizeLabel) {
+        val localSize = OfflineHadithRepository.formatFileSizeArabic(meta?.fileSizeBytes ?: 0L)
+        localSize.ifBlank { book.sizeLabel }
     }
     val cardPaper = if (darkMode) NightReadPaper else MushafCreamPaper
     val borderColor = if (isDownloaded) {
@@ -446,7 +520,7 @@ private fun HadithBookOfflineCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("hadith_book_card_${book.id}")
+            .testTag("hadith_book_card_${book.slug}")
             .clickable(onClick = onOpen),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = cardPaper),
@@ -485,7 +559,7 @@ private fun HadithBookOfflineCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                contentDescription = book.arabicTitle,
+                                contentDescription = book.title,
                                 tint = if (isDownloaded) {
                                     if (darkMode) Color(0xFF7CE2B9) else EmeraldGreen
                                 } else {
@@ -500,7 +574,7 @@ private fun HadithBookOfflineCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = book.arabicTitle,
+                            text = book.title,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = AmiriFontFamily,
                                 fontSize = 20.sp
@@ -511,7 +585,7 @@ private fun HadithBookOfflineCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = book.subtitle,
+                            text = book.author.ifBlank { book.subtitle },
                             style = MaterialTheme.typography.bodySmall,
                             color = islamic.textMuted,
                             maxLines = 1,
@@ -522,19 +596,21 @@ private fun HadithBookOfflineCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = islamic.goldSoft
-                            ) {
-                                Text(
-                                    text = "${toArabicIndicDigits(totalCount)} حديث",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = islamic.goldText,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
+                            if (totalCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = islamic.goldSoft
+                                ) {
+                                    Text(
+                                        text = "${toArabicIndicDigits(totalCount)} حديث",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = islamic.goldText,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
-                            if (isDownloaded && fileSizeText.isNotEmpty()) {
+                            if (fileSizeText.isNotEmpty()) {
                                 Text(
                                     text = fileSizeText,
                                     style = MaterialTheme.typography.labelSmall,
@@ -573,12 +649,11 @@ private fun HadithBookOfflineCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isDownloaded) {
-                        // Green "متاح بدون نت ✓" badge
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFF2E7D32).copy(alpha = if (darkMode) 0.24f else 0.13f),
                             border = BorderStroke(1.dp, Color(0xFF2E7D32).copy(alpha = 0.48f)),
-                            modifier = Modifier.testTag("hadith_book_offline_badge_${book.id}")
+                            modifier = Modifier.testTag("hadith_book_offline_badge_${book.slug}")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -608,11 +683,11 @@ private fun HadithBookOfflineCard(
                                 shape = RoundedCornerShape(10.dp),
                                 color = EmeraldGreen,
                                 modifier = Modifier
-                                    .testTag("hadith_book_open_btn_${book.id}")
+                                    .testTag("hadith_book_open_btn_${book.slug}")
                                     .clickable(onClick = onOpen)
                             ) {
                                 Text(
-                                    text = "قراءة الكتاب",
+                                    text = "تصفح الكتاب",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White,
@@ -624,7 +699,7 @@ private fun HadithBookOfflineCard(
                                 onClick = onRequestDelete,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .testTag("hadith_book_delete_btn_${book.id}")
+                                    .testTag("hadith_book_delete_btn_${book.slug}")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.DeleteOutline,
@@ -636,7 +711,7 @@ private fun HadithBookOfflineCard(
                         }
                     } else {
                         Text(
-                            text = "غير محمّل بعد",
+                            text = "اضغط للفتح والتحميل أوفلاين",
                             style = MaterialTheme.typography.labelSmall,
                             color = islamic.textMuted
                         )
@@ -648,7 +723,7 @@ private fun HadithBookOfflineCard(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .height(38.dp)
-                                .testTag("hadith_book_download_btn_${book.id}")
+                                .testTag("hadith_book_download_btn_${book.slug}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CloudDownload,
@@ -703,9 +778,9 @@ private fun HadithFavoritesTabContent(
         } else {
             val num = normalizedQuery.toIntOrNull()
             favorites.filter { h ->
-                (num != null && h.number == num) ||
+                (num != null && (h.number == num || h.arabicNumber == num)) ||
                     OfflineHadithRepository.normalizeArabicForSearch(
-                        "${h.number} ${h.book.arabicTitle} ${h.title} ${h.narrator} ${h.text}"
+                        "${h.number} ${h.arabicNumber} ${h.bookTitle} ${h.sectionTitle} ${h.title} ${h.narrator} ${h.text}"
                     ).contains(normalizedQuery)
             }
         }

@@ -1,6 +1,5 @@
 package com.example.data.local
 
-import com.example.data.model.HadithBookCollection
 import com.example.data.model.HadithChapters
 import com.example.data.model.LibraryHadith
 
@@ -9,7 +8,8 @@ object HadithLibraryData {
     val bukhariOffline: List<LibraryHadith> = listOf(
         LibraryHadith(
             uid = "bukhari_1",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 1,
             chapter = HadithChapters.IMAN,
             title = "الأعمال بالنيات",
@@ -20,7 +20,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_8",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 8,
             chapter = HadithChapters.IMAN,
             title = "بُني الإسلام على خمس",
@@ -31,7 +32,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_13",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 13,
             chapter = HadithChapters.IMAN,
             title = "كمال الإيمان بمحبة الخير للناس",
@@ -42,7 +44,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_527",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 527,
             chapter = HadithChapters.SALAH,
             title = "أحب الأعمال إلى الله الصلاة على وقتها",
@@ -53,7 +56,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_574",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 574,
             chapter = HadithChapters.SALAH,
             title = "فضل صلاة البردين (الفجر والعصر)",
@@ -64,7 +68,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_645",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 645,
             chapter = HadithChapters.SALAH,
             title = "فضل صلاة الجماعة",
@@ -75,7 +80,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_1894",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 1894,
             chapter = HadithChapters.SIYAM,
             title = "الصيام جُنّة وحصن",
@@ -86,7 +92,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_1896",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 1896,
             chapter = HadithChapters.SIYAM,
             title = "باب الريان للصائمين",
@@ -97,7 +104,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_5027",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 5027,
             chapter = HadithChapters.ZIKR,
             title = "خيركم من تعلم القرآن وعلمه",
@@ -108,7 +116,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_6406",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 6406,
             chapter = HadithChapters.ZIKR,
             title = "كلمتان حبيبتان إلى الرحمن",
@@ -119,7 +128,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_6306",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 6306,
             chapter = HadithChapters.TAWBAH,
             title = "سيد الاستغفار",
@@ -130,7 +140,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_6094",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 6094,
             chapter = HadithChapters.AKHLAQ,
             title = "الصدق يهدي إلى البر",
@@ -141,7 +152,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_6116",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 6116,
             chapter = HadithChapters.AKHLAQ,
             title = "الوصية النبوية: لا تغضب",
@@ -152,7 +164,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "bukhari_5971",
-            book = HadithBookCollection.BUKHARI,
+            bookSlug = "bukhari",
+            bookTitle = "صحيح البخاري",
             number = 5971,
             chapter = HadithChapters.AKHLAQ,
             title = "أحق الناس بحسن الصحبة",
@@ -166,7 +179,8 @@ object HadithLibraryData {
     val muslimOffline: List<LibraryHadith> = listOf(
         LibraryHadith(
             uid = "muslim_223",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 223,
             chapter = HadithChapters.SALAH,
             title = "الطهور شطر الإيمان",
@@ -177,7 +191,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2999",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2999,
             chapter = HadithChapters.IMAN,
             title = "عجباً لأمر المؤمن",
@@ -188,7 +203,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2699",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2699,
             chapter = HadithChapters.AKHLAQ,
             title = "تفريج الكرب وطلب العلم",
@@ -199,7 +215,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_657",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 657,
             chapter = HadithChapters.SALAH,
             title = "من صلى الصبح فهو في ذمة الله",
@@ -210,7 +227,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_725",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 725,
             chapter = HadithChapters.SALAH,
             title = "ركعتا الفجر خير من الدنيا",
@@ -221,7 +239,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2747",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2747,
             chapter = HadithChapters.TAWBAH,
             title = "فرح الله بتوبة عبده",
@@ -232,7 +251,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2759",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2759,
             chapter = HadithChapters.TAWBAH,
             title = "بسط يد الله بالتوبة ليلاً ونهاراً",
@@ -243,7 +263,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2692",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2692,
             chapter = HadithChapters.ZIKR,
             title = "أحب الكلام إلى الله",
@@ -254,7 +275,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2702",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2702,
             chapter = HadithChapters.ZIKR,
             title = "استغفار النبي ﷺ كل يوم",
@@ -265,7 +287,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_1164",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 1164,
             chapter = HadithChapters.SIYAM,
             title = "صيام ست من شوال",
@@ -276,7 +299,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_1162",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 1162,
             chapter = HadithChapters.SIYAM,
             title = "فضل صيام يوم عرفة وعاشوراء",
@@ -287,7 +311,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2588",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2588,
             chapter = HadithChapters.AKHLAQ,
             title = "ما نقصت صدقة من مال",
@@ -298,7 +323,8 @@ object HadithLibraryData {
         ),
         LibraryHadith(
             uid = "muslim_2564",
-            book = HadithBookCollection.MUSLIM,
+            bookSlug = "muslim",
+            bookTitle = "صحيح مسلم",
             number = 2564,
             chapter = HadithChapters.AKHLAQ,
             title = "الله ينظر إلى القلوب والأعمال",
@@ -320,7 +346,8 @@ object HadithLibraryData {
             }
             LibraryHadith(
                 uid = "nawawi_${h.id}",
-                book = HadithBookCollection.NAWAWI,
+                bookSlug = "nawawi",
+                bookTitle = "الأربعون النووية",
                 number = h.id,
                 chapter = mappedChapter,
                 title = h.title,
@@ -332,10 +359,13 @@ object HadithLibraryData {
         }
     }
 
-    fun offlineForBook(book: HadithBookCollection): List<LibraryHadith> = when (book) {
-        HadithBookCollection.NAWAWI -> nawawiOffline()
-        HadithBookCollection.BUKHARI -> bukhariOffline
-        HadithBookCollection.MUSLIM -> muslimOffline
-        else -> emptyList()
+    fun offlineForBookSlug(slug: String): List<LibraryHadith> {
+        val key = slug.trim().lowercase().removePrefix("ara-")
+        return when {
+            key.contains("nawawi") -> nawawiOffline()
+            key.contains("bukhari") -> bukhariOffline
+            key.contains("muslim") -> muslimOffline
+            else -> emptyList()
+        }
     }
 }

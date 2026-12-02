@@ -62,7 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.OfflineIslamicData
-import com.example.data.model.HadithBookCollection
+import com.example.data.model.HadithBookItem
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
 import com.example.data.model.LibraryCategory
@@ -84,7 +84,7 @@ fun IslamicLibraryScreen(
     darkMode: Boolean,
     favoriteHadithUids: Set<String>,
     hadithFontSizeSp: Float,
-    lastHadithResume: Pair<HadithBookCollection, Int>?,
+    lastHadithResume: Pair<HadithBookItem, Int>?,
     onSelectTopTab: (LibraryTopTab) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (LibraryCategory) -> Unit,
@@ -106,11 +106,14 @@ fun IslamicLibraryScreen(
     onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit,
     // Restored Kutub al-Sittah Hadith Encyclopedia callbacks
     onSelectHadithSubTab: (Int) -> Unit,
-    onOpenHadithBook: (HadithBookCollection) -> Unit,
+    onRefreshHadithCatalog: () -> Unit,
+    onOpenHadithBook: (HadithBookItem, Boolean) -> Unit,
     onCloseHadithBook: () -> Unit,
-    onSaveHadithScrollIndex: (HadithBookCollection, Int) -> Unit,
-    onDownloadHadithBook: (HadithBookCollection) -> Unit,
-    onDeleteHadithBook: (HadithBookCollection) -> Unit,
+    onSelectHadithSection: (String?) -> Unit,
+    onSetHadithShowAllMode: (Boolean) -> Unit,
+    onSaveHadithScrollIndex: (HadithBookItem, Int) -> Unit,
+    onDownloadHadithBook: (HadithBookItem) -> Unit,
+    onDeleteHadithBook: (HadithBookItem) -> Unit,
     onHadithSearchChange: (String) -> Unit,
     onHadithFavoritesSearchChange: (String) -> Unit,
     onToggleHadithFontFamily: () -> Unit,
@@ -169,8 +172,11 @@ fun IslamicLibraryScreen(
                             hadithFontSizeSp = hadithFontSizeSp,
                             lastHadithResume = lastHadithResume,
                             onSelectSubTab = onSelectHadithSubTab,
+                            onRefreshCatalog = onRefreshHadithCatalog,
                             onOpenBook = onOpenHadithBook,
                             onCloseBook = onCloseHadithBook,
+                            onSelectSection = onSelectHadithSection,
+                            onSetShowAllHadiths = onSetHadithShowAllMode,
                             onSaveHadithScrollIndex = onSaveHadithScrollIndex,
                             onDownloadBook = onDownloadHadithBook,
                             onDeleteBook = onDeleteHadithBook,

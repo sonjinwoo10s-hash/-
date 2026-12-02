@@ -45,8 +45,9 @@ import com.example.data.model.CityOption
 import com.example.data.model.DailyQuote
 import com.example.data.model.FajrAlarmSettings
 import com.example.data.model.FajrTimeCalculator
-import com.example.data.model.HadithBookCollection
+import com.example.data.model.HadithBookItem
 import com.example.data.model.HadithChapters
+import com.example.data.model.HadithSection
 import com.example.data.model.HisnCategory
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
@@ -197,10 +198,16 @@ data class AzkarUiState(
 
 data class HadithUiState(
     val activeSubTab: Int = 0, // 0 = المكتبة والكتب, 1 = المفضلة
-    val openBook: HadithBookCollection? = null,
+    val catalogBooks: List<HadithBookItem> = HadithBookItem.DEFAULT_FALLBACK_CATALOG,
+    val isLoadingCatalog: Boolean = false,
+    val catalogError: String? = null,
+    val openBook: HadithBookItem? = null,
+    val selectedSectionNumber: String? = null,
+    val showAllHadithsMode: Boolean = false,
     val bookStatuses: Map<String, OfflineHadithBookMeta> = emptyMap(),
     val downloadingProgress: Map<String, Float> = emptyMap(),
-    val loadedCollections: Map<HadithBookCollection, List<LibraryHadith>> = emptyMap(),
+    val loadedBookSections: Map<String, List<HadithSection>> = emptyMap(),
+    val loadedCollections: Map<String, List<LibraryHadith>> = emptyMap(),
     val isLoadingBook: Boolean = false,
     val bookError: String? = null,
     val searchQuery: String = "",
@@ -692,12 +699,19 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private val _showReliabilityPrompt = MutableStateFlow(false)
     val showReliabilityPrompt: StateFlow<Boolean> = _showReliabilityPrompt.asStateFlow()
 
-    val lastHadithResume: StateFlow<Pair<HadithBookCollection, Int>?> = prefs.lastHadithResumeFlow
-        .map { pair ->
-            if (pair == null) null
-            else HadithBookCollection.entries.find { it.id == pair.first }?.let { it to pair.second }
+    val lastHadithResume: StateFlow<Pair<HadithBookItem, Int>?> = combine(
+        prefs.lastHadithResumeFlow,
+        _hadithState.map { it.catalogBooks }
+    ) { pair, books ->
+        if (pair == null) null
+        else {
+            val savedId = pair.first.trim().lowercase().removePrefix("ara-")
+            val matched = books.find {
+                it.slug.equals(pair.first, ignoreCase = true) || it.normalizedId == savedId
+            }
+            matched?.let { it to pair.second }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private var rawCurrentTimings24: Map<String, String> = OfflineIslamicData.fallbackTimings24
     private var rawSelectedDateTimings24: Map<String, String> = OfflineIslamicData.fallbackTimings24
@@ -1076,6 +1090,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _hadithState.update {
             it.copy(
                 openBook = null,
+                selectedSectionNumber = null,
+                showAllHadithsMode = false,
+                loadedBookSections = emptyMap(),
                 loadedCollections = emptyMap(),
                 searchQuery = "",
                 visibleCount = 25,
@@ -3302,32 +3319,76 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // =========================================================================
-    // MODULE D: OFFLINE HADITH LIBRARY (8 AUTHENTIC BOOKS + DOWNLOAD MANAGER)
+    // MODULE D: OFFLINE HADITH LIBRARY (adhan-repo DYNAMIC CATALOG + OFFLINE CACHING)
     // =========================================================================
 
-    private var hadithNawawiAutoTried = false
+    private var hadithCatalogSyncedOnce = false
 
     fun onHadithLibraryOpened() {
         val appCtx = getApplication<Application>().applicationContext
         viewModelScope.launch {
+            val cachedBooks = OfflineHadithRepository.loadCachedCatalog(appCtx)
             val statuses = withContext(Dispatchers.IO) {
-                OfflineHadithRepository.getAllBookStatuses(appCtx)
+                OfflineHadithRepository.getAllBookStatuses(appCtx, cachedBooks)
             }
             if (!hadithFavoritesLoaded) {
                 hadithFavoritesLoaded = true
                 val savedFavorites = OfflineHadithRepository.loadSavedFavorites(appCtx)
                 _hadithState.update {
-                    it.copy(bookStatuses = statuses, savedFavoriteHadiths = savedFavorites)
+                    it.copy(
+                        catalogBooks = cachedBooks,
+                        bookStatuses = statuses,
+                        savedFavoriteHadiths = savedFavorites
+                    )
                 }
             } else {
-                _hadithState.update { it.copy(bookStatuses = statuses) }
+                _hadithState.update {
+                    it.copy(
+                        catalogBooks = cachedBooks,
+                        bookStatuses = statuses
+                    )
+                }
             }
 
-            // Auto-download/cache الأربعون النووية (ara-nawawi.min.json) on first open so it's ready offline immediately
-            val nawawiDownloaded = statuses[HadithBookCollection.NAWAWI.id]?.isDownloaded == true
-            if (!nawawiDownloaded && !hadithNawawiAutoTried) {
-                hadithNawawiAutoTried = true
-                downloadHadithBookOffline(HadithBookCollection.NAWAWI, isAutoFirstOpen = true)
+            // Sync latest hadith_index.json from adhan-repo automatically once per session
+            if (!hadithCatalogSyncedOnce) {
+                hadithCatalogSyncedOnce = true
+                refreshHadithCatalog(silent = true)
+            }
+        }
+    }
+
+    fun refreshHadithCatalog(silent: Boolean = false) {
+        if (_hadithState.value.isLoadingCatalog) return
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            _hadithState.update { it.copy(isLoadingCatalog = true, catalogError = null) }
+            val result = OfflineHadithRepository.refreshCatalogFromRemote(appCtx)
+            result.onSuccess { remoteBooks ->
+                val statuses = withContext(Dispatchers.IO) {
+                    OfflineHadithRepository.getAllBookStatuses(appCtx, remoteBooks)
+                }
+                _hadithState.update {
+                    it.copy(
+                        catalogBooks = remoteBooks,
+                        bookStatuses = statuses,
+                        isLoadingCatalog = false,
+                        catalogError = null
+                    )
+                }
+                if (!silent) {
+                    emitToast("تم تحديث فهرس موسوعة الحديث (${remoteBooks.size} كتب)")
+                }
+            }.onFailure {
+                _hadithState.update {
+                    it.copy(
+                        isLoadingCatalog = false,
+                        catalogError = if (silent) null else "تعذّر تحديث الفهرس من الإنترنت — يتم عرض الكتب المتاحة محلياً"
+                    )
+                }
+                if (!silent) {
+                    emitToast("تعذّر تحديث فهرس الحديث، تأكد من الاتصال بالإنترنت")
+                }
             }
         }
     }
@@ -3336,29 +3397,32 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _hadithState.update {
             it.copy(
                 activeSubTab = subTab.coerceIn(0, 1),
-                openBook = null
+                openBook = null,
+                selectedSectionNumber = null
             )
         }
     }
 
-    fun openHadithBook(book: HadithBookCollection) {
+    fun openHadithBook(book: HadithBookItem, openAtAllHadiths: Boolean = false) {
         val appCtx = getApplication<Application>().applicationContext
         val savedResume = lastHadithResume.value
-        val resumeIndex = if (savedResume?.first == book) savedResume.second else 0
-        val initialVisible = maxOf(25, resumeIndex + 15)
+        val resumeIndex = if (savedResume?.first?.slug == book.slug) savedResume.second else 0
+        val initialVisible = if (openAtAllHadiths) maxOf(25, resumeIndex + 15) else 25
         _hadithState.update {
             it.copy(
                 openBook = book,
+                selectedSectionNumber = null,
+                showAllHadithsMode = openAtAllHadiths,
                 searchQuery = "",
                 visibleCount = initialVisible,
                 bookError = null
             )
         }
         viewModelScope.launch {
-            prefs.saveLastHadithReadingPosition(book.id, resumeIndex)
+            prefs.saveLastHadithReadingPosition(book.slug, resumeIndex)
         }
 
-        val alreadyInMemory = _hadithState.value.loadedCollections[book]
+        val alreadyInMemory = _hadithState.value.loadedCollections[book.slug]
         if (!alreadyInMemory.isNullOrEmpty()) return
 
         viewModelScope.launch {
@@ -3368,14 +3432,15 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             if (isDownloaded) {
                 _hadithState.update { it.copy(isLoadingBook = true, bookError = null) }
                 val res = OfflineHadithRepository.loadBookFromLocalStorage(appCtx, book)
-                res.onSuccess { list ->
+                res.onSuccess { parsed ->
                     val refreshedStatuses = withContext(Dispatchers.IO) {
-                        OfflineHadithRepository.getAllBookStatuses(appCtx)
+                        OfflineHadithRepository.getAllBookStatuses(appCtx, _hadithState.value.catalogBooks)
                     }
                     _hadithState.update { state ->
                         // Keep ONLY the currently open Hadith book in RAM to protect 2GB-3GB devices
                         state.copy(
-                            loadedCollections = mapOf(book to list),
+                            loadedBookSections = mapOf(book.slug to parsed.sections),
+                            loadedCollections = mapOf(book.slug to parsed.hadiths),
                             bookStatuses = refreshedStatuses,
                             isLoadingBook = false,
                             bookError = null
@@ -3389,9 +3454,30 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-            } else if (book.autoDownloadOnFirstOpen && !_hadithState.value.downloadingProgress.containsKey(book.id)) {
+            } else if (!_hadithState.value.downloadingProgress.containsKey(book.slug)) {
+                // First open: automatically download & cache atomically to filesDir/hadith/{slug}.min.json
                 downloadHadithBookOffline(book, isAutoFirstOpen = true)
             }
+        }
+    }
+
+    fun selectHadithSection(sectionNumber: String?) {
+        _hadithState.update {
+            it.copy(
+                selectedSectionNumber = sectionNumber,
+                searchQuery = "",
+                visibleCount = 25
+            )
+        }
+    }
+
+    fun setHadithShowAllMode(showAll: Boolean) {
+        _hadithState.update {
+            it.copy(
+                showAllHadithsMode = showAll,
+                selectedSectionNumber = null,
+                visibleCount = 25
+            )
         }
     }
 
@@ -3401,6 +3487,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _hadithState.update {
             it.copy(
                 openBook = null,
+                selectedSectionNumber = null,
+                showAllHadithsMode = false,
+                loadedBookSections = emptyMap(),
                 loadedCollections = emptyMap(),
                 searchQuery = "",
                 visibleCount = 25,
@@ -3410,54 +3499,56 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveHadithScrollIndex(book: HadithBookCollection, firstVisibleIndex: Int) {
+    fun saveHadithScrollIndex(book: HadithBookItem, firstVisibleIndex: Int) {
         if (firstVisibleIndex < 0) return
         viewModelScope.launch {
-            prefs.saveLastHadithReadingPosition(book.id, firstVisibleIndex)
+            prefs.saveLastHadithReadingPosition(book.slug, firstVisibleIndex)
         }
     }
 
     fun downloadHadithBookOffline(
-        book: HadithBookCollection,
+        book: HadithBookItem,
         isAutoFirstOpen: Boolean = false
     ) {
-        if (_hadithState.value.downloadingProgress.containsKey(book.id)) return
+        if (_hadithState.value.downloadingProgress.containsKey(book.slug)) return
         val appCtx = getApplication<Application>().applicationContext
 
         viewModelScope.launch {
             _hadithState.update { state ->
                 state.copy(
-                    downloadingProgress = state.downloadingProgress + (book.id to 0.02f),
+                    downloadingProgress = state.downloadingProgress + (book.slug to 0.02f),
                     bookError = null
                 )
             }
             val result = OfflineHadithRepository.downloadBookOffline(appCtx, book) { progress ->
                 _hadithState.update { state ->
                     state.copy(
-                        downloadingProgress = state.downloadingProgress + (book.id to progress)
+                        downloadingProgress = state.downloadingProgress + (book.slug to progress)
                     )
                 }
             }
-            result.onSuccess { parsedList ->
+            result.onSuccess { parsed ->
                 val refreshedStatuses = withContext(Dispatchers.IO) {
-                    OfflineHadithRepository.getAllBookStatuses(appCtx)
+                    OfflineHadithRepository.getAllBookStatuses(appCtx, _hadithState.value.catalogBooks)
                 }
                 _hadithState.update { state ->
+                    val isCurrentlyOpen = state.openBook?.slug == book.slug
                     state.copy(
-                        loadedCollections = if (state.openBook == book) mapOf(book to parsedList) else state.loadedCollections,
+                        loadedBookSections = if (isCurrentlyOpen) mapOf(book.slug to parsed.sections) else state.loadedBookSections,
+                        loadedCollections = if (isCurrentlyOpen) mapOf(book.slug to parsed.hadiths) else state.loadedCollections,
                         bookStatuses = refreshedStatuses,
-                        downloadingProgress = state.downloadingProgress - book.id,
+                        downloadingProgress = state.downloadingProgress - book.slug,
                         isLoadingBook = false,
                         bookError = null
                     )
                 }
-                emitToast("تم تحميل ${book.arabicTitle} بنجاح (${parsedList.size} حديث) • متاح بدون نت ✓")
+                emitToast("تم تحميل ${book.title} بنجاح (${parsed.hadiths.size} حديث) • متاح بدون نت ✓")
             }.onFailure { err ->
                 _hadithState.update { state ->
                     state.copy(
-                        downloadingProgress = state.downloadingProgress - book.id,
+                        downloadingProgress = state.downloadingProgress - book.slug,
                         isLoadingBook = false,
-                        bookError = if (state.openBook == book) {
+                        bookError = if (state.openBook?.slug == book.slug) {
                             err.message ?: "تعذّر التحميل، تأكد من الاتصال بالإنترنت ثم حاول مجدداً"
                         } else {
                             state.bookError
@@ -3465,27 +3556,30 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (!isAutoFirstOpen) {
-                    emitToast("تعذّر تحميل ${book.arabicTitle}. يرجى التحقق من الاتصال بالإنترنت.")
+                    emitToast("تعذّر تحميل ${book.title}. يرجى التحقق من الاتصال بالإنترنت.")
                 }
             }
         }
     }
 
-    fun deleteHadithBookOffline(book: HadithBookCollection) {
+    fun deleteHadithBookOffline(book: HadithBookItem) {
         val appCtx = getApplication<Application>().applicationContext
         viewModelScope.launch {
             OfflineHadithRepository.deleteBookOffline(appCtx, book)
             val refreshedStatuses = withContext(Dispatchers.IO) {
-                OfflineHadithRepository.getAllBookStatuses(appCtx)
+                OfflineHadithRepository.getAllBookStatuses(appCtx, _hadithState.value.catalogBooks)
             }
             _hadithState.update { state ->
+                val isOpen = state.openBook?.slug == book.slug
                 state.copy(
-                    loadedCollections = state.loadedCollections - book,
+                    loadedBookSections = state.loadedBookSections - book.slug,
+                    loadedCollections = state.loadedCollections - book.slug,
                     bookStatuses = refreshedStatuses,
-                    openBook = if (state.openBook == book) null else state.openBook
+                    openBook = if (isOpen) null else state.openBook,
+                    selectedSectionNumber = if (isOpen) null else state.selectedSectionNumber
                 )
             }
-            emitToast("تم حذف ${book.arabicTitle} لتوفير مساحة التخزين")
+            emitToast("تم حذف ${book.title} لتوفير مساحة التخزين")
         }
     }
 
@@ -4631,6 +4725,8 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     readingStates = states
                 )
             }
+            // Automatically fetch fresh library_books.json from adhan-repo (with Cache-Control: no-cache)
+            refreshLibraryCatalog(silent = true)
         }
     }
 
@@ -4649,11 +4745,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _libraryState.update { it.copy(selectedCategory = category) }
     }
 
-    fun refreshLibraryCatalog() {
+    fun refreshLibraryCatalog(silent: Boolean = false) {
         if (_libraryState.value.isRefreshingCatalog) return
         val appCtx = getApplication<Application>().applicationContext
         viewModelScope.launch {
-            _libraryState.update { it.copy(isRefreshingCatalog = true) }
+            _libraryState.update { it.copy(isRefreshingCatalog = !silent) }
             val result = IslamicLibraryRepository.refreshCatalogFromRemote(appCtx)
             result.onSuccess { books ->
                 val sizes = withContext(Dispatchers.IO) {
@@ -4672,15 +4768,19 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                         catalogStatusMessage = "تم تحديث الفهرس (${books.size} كتاباً)"
                     )
                 }
-                emitToast("تم تحديث فهرس المكتبة الدينية (${books.size} كتاباً)")
+                if (!silent) {
+                    emitToast("تم تحديث فهرس المكتبة الدينية (${books.size} كتاباً)")
+                }
             }.onFailure {
                 _libraryState.update {
                     it.copy(
                         isRefreshingCatalog = false,
-                        catalogStatusMessage = "الفهرس المحلي جاهز (${it.books.size} كتاباً)"
+                        catalogStatusMessage = if (silent) it.catalogStatusMessage else "الفهرس المحلي جاهز (${it.books.size} كتاباً)"
                     )
                 }
-                emitToast("تعذّر التحديث من الإنترنت — تم الإبقاء على الفهرس المحلي")
+                if (!silent) {
+                    emitToast("تعذّر التحديث من الإنترنت — تم الإبقاء على الفهرس المحلي")
+                }
             }
         }
     }
