@@ -51,7 +51,7 @@ import com.example.data.model.HadithSection
 import com.example.data.model.HisnCategory
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
-import com.example.data.model.LibraryCategory
+import com.example.data.model.LibraryCategoryKeys
 import com.example.data.model.LibraryDownloadProgress
 import com.example.data.model.LibraryHadith
 import com.example.data.model.LibraryReaderMode
@@ -4703,6 +4703,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            if (!libraryRemoteSyncedOnce) {
+                refreshLibraryCatalog(silent = true)
+            }
             return
         }
 
@@ -4741,7 +4744,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _libraryState.update { it.copy(searchQuery = query) }
     }
 
-    fun selectLibraryCategory(category: LibraryCategory) {
+    private var libraryRemoteSyncedOnce = false
+
+    fun selectLibraryCategory(category: String) {
         _libraryState.update { it.copy(selectedCategory = category) }
     }
 
@@ -4752,15 +4757,28 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             _libraryState.update { it.copy(isRefreshingCatalog = !silent) }
             val result = IslamicLibraryRepository.refreshCatalogFromRemote(appCtx)
             result.onSuccess { books ->
+                libraryRemoteSyncedOnce = true
                 val sizes = withContext(Dispatchers.IO) {
                     IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
                 }
                 val states = withContext(Dispatchers.IO) {
                     IslamicLibraryRepository.getAllReadingStates(appCtx, books.map { it.id })
                 }
-                _libraryState.update {
-                    it.copy(
+                val availableCategories = books.map { it.category.trim() }.toSet()
+                _libraryState.update { state ->
+                    val currentSel = state.selectedCategory
+                    val validSelection = if (
+                        currentSel == LibraryCategoryKeys.ALL ||
+                        currentSel == LibraryCategoryKeys.MY_LIBRARY ||
+                        availableCategories.contains(currentSel)
+                    ) {
+                        currentSel
+                    } else {
+                        LibraryCategoryKeys.ALL
+                    }
+                    state.copy(
                         books = books,
+                        selectedCategory = validSelection,
                         downloadedBookIds = sizes.keys,
                         downloadedBookSizes = sizes,
                         readingStates = states,

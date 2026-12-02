@@ -65,7 +65,8 @@ import com.example.data.local.OfflineIslamicData
 import com.example.data.model.HadithBookItem
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
-import com.example.data.model.LibraryCategory
+import com.example.data.model.LibraryCategoryChip
+import com.example.data.model.LibraryCategoryKeys
 import com.example.data.model.LibraryDownloadProgress
 import com.example.data.model.LibraryHadith
 import com.example.data.model.LibraryTopTab
@@ -87,7 +88,7 @@ fun IslamicLibraryScreen(
     lastHadithResume: Pair<HadithBookItem, Int>?,
     onSelectTopTab: (LibraryTopTab) -> Unit,
     onSearchChange: (String) -> Unit,
-    onSelectCategory: (LibraryCategory) -> Unit,
+    onSelectCategory: (String) -> Unit,
     onRefreshCatalog: () -> Unit,
     onReadOnline: (LibraryBook) -> Unit,
     onOpenInNativePreview: (LibraryBook) -> Unit,
@@ -473,7 +474,7 @@ private fun LibrarySectionTopTabs(
 private fun IslamicLibraryHome(
     state: LibraryUiState,
     onSearchChange: (String) -> Unit,
-    onSelectCategory: (LibraryCategory) -> Unit,
+    onSelectCategory: (String) -> Unit,
     onRefreshCatalog: () -> Unit,
     onReadOnline: (LibraryBook) -> Unit,
     onOpenOffline: (LibraryBook) -> Unit,
@@ -487,6 +488,38 @@ private fun IslamicLibraryHome(
         OfflineIslamicData.normalizeArabic(state.searchQuery.trim())
     }
 
+    // Dynamically build filter chips from the loaded books list (zero hardcoded categories)
+    val dynamicCategoryChips = remember(state.books, state.downloadedBookIds) {
+        val countsByCategory = LinkedHashMap<String, Int>()
+        state.books.forEach { book ->
+            val cat = book.category.trim().ifEmpty { LibraryCategoryKeys.DEFAULT_CATEGORY }
+            countsByCategory[cat] = (countsByCategory[cat] ?: 0) + 1
+        }
+        val sortedDynamic = countsByCategory.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { (cat, count) ->
+                LibraryCategoryChip(key = cat, label = cat, count = count)
+            }
+
+        buildList(sortedDynamic.size + 2) {
+            add(
+                LibraryCategoryChip(
+                    key = LibraryCategoryKeys.ALL,
+                    label = LibraryCategoryKeys.ALL,
+                    count = state.books.size
+                )
+            )
+            add(
+                LibraryCategoryChip(
+                    key = LibraryCategoryKeys.MY_LIBRARY,
+                    label = LibraryCategoryKeys.MY_LIBRARY,
+                    count = state.downloadedBookIds.size
+                )
+            )
+            addAll(sortedDynamic)
+        }
+    }
+
     val filteredBooks = remember(
         state.books,
         state.selectedCategory,
@@ -494,15 +527,17 @@ private fun IslamicLibraryHome(
         normalizedQuery
     ) {
         state.books.filter { book ->
+            val bookCategory = book.category.trim().ifEmpty { LibraryCategoryKeys.DEFAULT_CATEGORY }
             val matchesCategory = when (state.selectedCategory) {
-                LibraryCategory.ALL -> true
-                LibraryCategory.MY_LIBRARY -> state.downloadedBookIds.contains(book.id)
-                else -> book.categoryEnum() == state.selectedCategory
+                LibraryCategoryKeys.ALL -> true
+                LibraryCategoryKeys.MY_LIBRARY -> state.downloadedBookIds.contains(book.id)
+                else -> bookCategory == state.selectedCategory
             }
             val matchesQuery = normalizedQuery.isEmpty() ||
                 OfflineIslamicData.normalizeArabic(book.title).contains(normalizedQuery) ||
                 OfflineIslamicData.normalizeArabic(book.author).contains(normalizedQuery) ||
-                OfflineIslamicData.normalizeArabic(book.description).contains(normalizedQuery)
+                OfflineIslamicData.normalizeArabic(book.description).contains(normalizedQuery) ||
+                OfflineIslamicData.normalizeArabic(bookCategory).contains(normalizedQuery)
             matchesCategory && matchesQuery
         }
     }
@@ -649,30 +684,21 @@ private fun IslamicLibraryHome(
             )
         }
 
-        // 3. Filterable Category Chips (all 9 sections)
+        // 3. Dynamic Filterable Category Chips from Loaded Books JSON
         item(key = "library_category_chips") {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 2.dp),
                 modifier = Modifier.testTag("library_category_chips_row")
             ) {
-                items(LibraryCategory.entries, key = { it.id }) { category ->
-                    val selected = state.selectedCategory == category
-                    val count = when (category) {
-                        LibraryCategory.ALL -> state.books.size
-                        LibraryCategory.MY_LIBRARY -> state.downloadedBookIds.size
-                        else -> state.books.count { it.categoryEnum() == category }
-                    }
+                items(dynamicCategoryChips, key = { it.key }) { chip ->
+                    val selected = state.selectedCategory == chip.key
                     FilterChip(
                         selected = selected,
-                        onClick = { onSelectCategory(category) },
+                        onClick = { onSelectCategory(chip.key) },
                         label = {
                             Text(
-                                text = if (category == LibraryCategory.MY_LIBRARY && count > 0) {
-                                    "${category.arabicLabel} ($count)"
-                                } else {
-                                    category.arabicLabel
-                                },
+                                text = "${chip.label} (${chip.count})",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
                             )
@@ -689,7 +715,7 @@ private fun IslamicLibraryHome(
                             borderColor = islamic.border,
                             selectedBorderColor = MaterialTheme.colorScheme.primary
                         ),
-                        modifier = Modifier.testTag("library_chip_${category.id}")
+                        modifier = Modifier.testTag("library_chip_${chip.key}")
                     )
                 }
             }
@@ -729,7 +755,7 @@ private fun IslamicLibraryHome(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = if (state.selectedCategory == LibraryCategory.MY_LIBRARY) {
+                            text = if (state.selectedCategory == LibraryCategoryKeys.MY_LIBRARY) {
                                 "لا توجد كتب محمّلة أوفلاين بعد"
                             } else {
                                 "لا توجد نتائج مطابقة للبحث"
@@ -740,7 +766,7 @@ private fun IslamicLibraryHome(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (state.selectedCategory == LibraryCategory.MY_LIBRARY) {
+                            text = if (state.selectedCategory == LibraryCategoryKeys.MY_LIBRARY) {
                                 "اضغط «تحميل أوفلاين» على أي كتاب لحفظه في مكتبتك وقراءته بدون إنترنت."
                             } else {
                                 "جرّب البحث بكلمة أخرى أو اختر تصنيف «الكل»."
@@ -749,12 +775,12 @@ private fun IslamicLibraryHome(
                             color = islamic.textMuted,
                             textAlign = TextAlign.Center
                         )
-                        if (state.selectedCategory != LibraryCategory.ALL || state.searchQuery.isNotBlank()) {
+                        if (state.selectedCategory != LibraryCategoryKeys.ALL || state.searchQuery.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             OutlinedButton(
                                 onClick = {
                                     onSearchChange("")
-                                    onSelectCategory(LibraryCategory.ALL)
+                                    onSelectCategory(LibraryCategoryKeys.ALL)
                                 }
                             ) {
                                 Text("عرض جميع الكتب")
@@ -807,7 +833,7 @@ private fun LibraryBookCard(
     onRequestDelete: () -> Unit
 ) {
     val islamic = LocalIslamicColors.current
-    val category = book.categoryEnum()
+    val categoryLabel = book.category.trim().ifEmpty { LibraryCategoryKeys.DEFAULT_CATEGORY }
     val isDownloading = downloadProgress != null
     val resolvedSizeText = remember(localFileBytes, book.sizeLabel) {
         if (localFileBytes != null && localFileBytes > 0L) {
@@ -896,7 +922,7 @@ private fun LibraryBookCard(
                     border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = category.arabicLabel,
+                        text = categoryLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = islamic.goldText,

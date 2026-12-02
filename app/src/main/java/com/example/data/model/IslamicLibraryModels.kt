@@ -5,41 +5,48 @@ enum class LibraryTopTab(val id: String, val arabicLabel: String) {
     HADITH_ENCYCLOPEDIA("hadith_encyclopedia", "موسوعة الحديث الشريف")
 }
 
-enum class LibraryCategory(
-    val id: String,
-    val arabicLabel: String
-) {
-    ALL("all", "الكل"),
-    QURAN_TAFSIR("quran_tafsir", "القرآن والتفسير"),
-    HADITH("hadith", "الحديث وعلومه"),
-    AQEEDAH("aqeedah", "العقيدة"),
-    FIQH("fiqh", "الفقه والعبادات"),
-    SEERAH("seerah", "السيرة النبوية"),
-    RAQAIQ("raqaiq", "الرقائق والتزكية"),
-    ADHKAR_DUA("adhkar_dua", "الأدعية والأذكار"),
-    MY_LIBRARY("my_library", "مكتبتي / المحمّلة");
+object LibraryCategoryKeys {
+    const val ALL = "الكل"
+    const val MY_LIBRARY = "مكتبتي / المحمّلة"
+    const val DEFAULT_CATEGORY = "الثقافة الإسلامية العامة"
 
-    companion object {
-        fun fromId(id: String): LibraryCategory {
-            val clean = id.trim().lowercase()
-            return entries.find { it.id == clean } ?: QURAN_TAFSIR
+    /**
+     * Preserves any Arabic category string verbatim while gracefully mapping legacy bundled
+     * ASCII category IDs and falling back to [DEFAULT_CATEGORY] when blank.
+     */
+    fun normalizeCategory(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return DEFAULT_CATEGORY
+        return when (trimmed.lowercase()) {
+            "quran_tafsir" -> "القرآن والتفسير"
+            "hadith" -> "الحديث وعلومه"
+            "aqeedah" -> "التوحيد والعقيدة"
+            "fiqh" -> "الفقه والعبادات"
+            "seerah" -> "السيرة النبوية"
+            "raqaiq" -> "الرقائق والتزكية"
+            "adhkar_dua" -> "الأدعية والأذكار"
+            else -> trimmed
         }
     }
 }
+
+data class LibraryCategoryChip(
+    val key: String,
+    val label: String,
+    val count: Int
+)
 
 data class LibraryBook(
     val id: String,
     val title: String,
     val author: String,
-    val category: String,
+    val category: String = LibraryCategoryKeys.DEFAULT_CATEGORY,
     val description: String,
     val pdfUrl: String,
     val pagesCount: Int = 0,
     val sizeLabel: String = "",
     val fallbackPdfUrls: List<String> = emptyList()
 ) {
-    fun categoryEnum(): LibraryCategory = LibraryCategory.fromId(category)
-
     fun allCandidateUrls(): List<String> = buildList {
         if (pdfUrl.isNotBlank()) add(pdfUrl.trim())
         fallbackPdfUrls.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
@@ -85,7 +92,7 @@ data class LibraryUiState(
     val isRefreshingCatalog: Boolean = false,
     val catalogStatusMessage: String? = null,
     val searchQuery: String = "",
-    val selectedCategory: LibraryCategory = LibraryCategory.ALL,
+    val selectedCategory: String = LibraryCategoryKeys.ALL,
     val downloadedBookIds: Set<String> = emptySet(),
     val downloadedBookSizes: Map<String, Long> = emptyMap(),
     val activeDownload: LibraryDownloadProgress? = null,

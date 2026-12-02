@@ -4,9 +4,11 @@ import android.content.Context
 import android.os.Build
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
+import com.example.data.model.LibraryCategoryKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -225,16 +227,18 @@ object IslamicLibraryRepository {
         remoteUrl: String = DEFAULT_REMOTE_CATALOG_URL
     ): Result<List<LibraryBook>> = withContext(Dispatchers.IO) {
         runCatching {
-            val timeBucket = System.currentTimeMillis() / 300_000L
+            val cacheBuster = System.currentTimeMillis()
             val cacheBustedUrl = if (remoteUrl.contains("?")) {
-                "$remoteUrl&t=$timeBucket"
+                "$remoteUrl&t=$cacheBuster"
             } else {
-                "$remoteUrl?t=$timeBucket"
+                "$remoteUrl?t=$cacheBuster"
             }
             val request = Request.Builder()
                 .url(cacheBustedUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
                 .header("User-Agent", BROWSER_USER_AGENT)
                 .build()
 
@@ -547,7 +551,8 @@ object IslamicLibraryRepository {
                     val id = sanitizeBookId(obj.optString("id", ""))
                     val title = obj.optString("title", "").trim()
                     val author = obj.optString("author", "").trim()
-                    val category = obj.optString("category", "quran_tafsir").trim()
+                    val rawCategory = if (obj.isNull("category")) "" else obj.optString("category", "")
+                    val category = LibraryCategoryKeys.normalizeCategory(rawCategory)
                     val description = obj.optString("description", "").trim()
                     val pdfUrl = obj.optString("pdfUrl", obj.optString("pdf_url", "")).trim()
                     val pagesCount = obj.optInt("pagesCount", obj.optInt("pages_count", 0)).coerceAtLeast(0)
