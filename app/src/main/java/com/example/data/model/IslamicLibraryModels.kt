@@ -1,5 +1,10 @@
 package com.example.data.model
 
+enum class LibraryTopTab(val id: String, val arabicLabel: String) {
+    PDF_BOOKS("pdf_books", "الكتب الإسلامية (PDF)"),
+    HADITH_ENCYCLOPEDIA("hadith_encyclopedia", "موسوعة الحديث الشريف")
+}
+
 enum class LibraryCategory(
     val id: String,
     val arabicLabel: String
@@ -43,7 +48,8 @@ data class LibraryBook(
 
 enum class LibraryReaderMode {
     OFFLINE_PDF,
-    ONLINE_WEBVIEW
+    ONLINE_NATIVE_CACHE_PDF,
+    ONLINE_ARCHIVE_EMBED
 }
 
 enum class PdfReadingTheme(val arabicLabel: String) {
@@ -55,7 +61,8 @@ enum class PdfReadingTheme(val arabicLabel: String) {
 data class LibraryReaderSession(
     val book: LibraryBook,
     val mode: LibraryReaderMode,
-    val localFilePath: String? = null
+    val localFilePath: String? = null,
+    val archiveEmbedUrl: String? = null
 )
 
 data class LibraryDownloadProgress(
@@ -72,6 +79,7 @@ data class LibraryBookReadingState(
 )
 
 data class LibraryUiState(
+    val selectedTopTab: LibraryTopTab = LibraryTopTab.PDF_BOOKS,
     val books: List<LibraryBook> = emptyList(),
     val isLoading: Boolean = false,
     val isRefreshingCatalog: Boolean = false,
@@ -81,6 +89,8 @@ data class LibraryUiState(
     val downloadedBookIds: Set<String> = emptySet(),
     val downloadedBookSizes: Map<String, Long> = emptyMap(),
     val activeDownload: LibraryDownloadProgress? = null,
+    val onlinePreviewBook: LibraryBook? = null,
+    val onlinePreviewProgress: LibraryDownloadProgress? = null,
     val pendingDownloadBook: LibraryBook? = null,
     val pendingDownloadSizeLabel: String? = null,
     val isFetchingHeadSize: Boolean = false,

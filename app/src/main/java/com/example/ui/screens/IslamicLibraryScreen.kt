@@ -18,10 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -62,36 +62,63 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.OfflineIslamicData
+import com.example.data.model.HadithBookCollection
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
 import com.example.data.model.LibraryCategory
 import com.example.data.model.LibraryDownloadProgress
+import com.example.data.model.LibraryHadith
+import com.example.data.model.LibraryTopTab
 import com.example.data.model.LibraryUiState
 import com.example.data.repository.IslamicLibraryRepository
 import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.SoftGold
+import com.example.ui.viewmodel.HadithUiState
 
 @Composable
 fun IslamicLibraryScreen(
     state: LibraryUiState,
+    hadithState: HadithUiState,
     darkMode: Boolean,
+    favoriteHadithUids: Set<String>,
+    hadithFontSizeSp: Float,
+    lastHadithResume: Pair<HadithBookCollection, Int>?,
+    onSelectTopTab: (LibraryTopTab) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (LibraryCategory) -> Unit,
     onRefreshCatalog: () -> Unit,
     onReadOnline: (LibraryBook) -> Unit,
+    onOpenInNativePreview: (LibraryBook) -> Unit,
     onOpenOffline: (LibraryBook) -> Unit,
     onRequestDownload: (LibraryBook) -> Unit,
+    onSaveCachedToOffline: (LibraryBook) -> Unit,
     onDismissDownloadConfirm: () -> Unit,
     onConfirmDownload: () -> Unit,
     onCancelDownload: () -> Unit,
+    onCancelOnlinePreview: () -> Unit,
     onRequestDelete: (LibraryBook) -> Unit,
     onDismissDeleteConfirm: () -> Unit,
     onConfirmDelete: () -> Unit,
     onCloseReader: () -> Unit,
     onSaveLastPage: (bookId: String, pageIndex: Int, totalPages: Int) -> Unit,
-    onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit
+    onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit,
+    // Restored Kutub al-Sittah Hadith Encyclopedia callbacks
+    onSelectHadithSubTab: (Int) -> Unit,
+    onOpenHadithBook: (HadithBookCollection) -> Unit,
+    onCloseHadithBook: () -> Unit,
+    onSaveHadithScrollIndex: (HadithBookCollection, Int) -> Unit,
+    onDownloadHadithBook: (HadithBookCollection) -> Unit,
+    onDeleteHadithBook: (HadithBookCollection) -> Unit,
+    onHadithSearchChange: (String) -> Unit,
+    onHadithFavoritesSearchChange: (String) -> Unit,
+    onToggleHadithFontFamily: () -> Unit,
+    onToggleHadithExplanation: (String) -> Unit,
+    onToggleFavoriteHadith: (LibraryHadith) -> Unit,
+    onHadithFontSizeChange: (Float) -> Unit,
+    onLoadMoreHadiths: () -> Unit,
+    onShowToast: (String) -> Unit
 ) {
     val activeSession = state.readerSession
     if (activeSession != null) {
@@ -103,21 +130,149 @@ fun IslamicLibraryScreen(
             activeDownload = state.activeDownload,
             onClose = onCloseReader,
             onRequestDownloadOffline = onRequestDownload,
+            onSaveCachedToOffline = onSaveCachedToOffline,
+            onOpenInNativePreview = onOpenInNativePreview,
             onSwitchToOffline = onOpenOffline,
             onSaveLastPage = onSaveLastPage,
             onToggleBookmark = onToggleBookmark
         )
     } else {
-        IslamicLibraryHome(
-            state = state,
-            onSearchChange = onSearchChange,
-            onSelectCategory = onSelectCategory,
-            onRefreshCatalog = onRefreshCatalog,
-            onReadOnline = onReadOnline,
-            onOpenOffline = onOpenOffline,
-            onRequestDownload = onRequestDownload,
-            onCancelDownload = onCancelDownload,
-            onRequestDelete = onRequestDelete
+        val showTopSwitcher = !(state.selectedTopTab == LibraryTopTab.HADITH_ENCYCLOPEDIA && hadithState.openBook != null)
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showTopSwitcher) {
+                LibrarySectionTopTabs(
+                    selectedTab = state.selectedTopTab,
+                    onSelectTab = onSelectTopTab
+                )
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (state.selectedTopTab) {
+                    LibraryTopTab.PDF_BOOKS -> {
+                        IslamicLibraryHome(
+                            state = state,
+                            onSearchChange = onSearchChange,
+                            onSelectCategory = onSelectCategory,
+                            onRefreshCatalog = onRefreshCatalog,
+                            onReadOnline = onReadOnline,
+                            onOpenOffline = onOpenOffline,
+                            onRequestDownload = onRequestDownload,
+                            onCancelDownload = onCancelDownload,
+                            onRequestDelete = onRequestDelete
+                        )
+                    }
+                    LibraryTopTab.HADITH_ENCYCLOPEDIA -> {
+                        HadithScreen(
+                            state = hadithState,
+                            darkMode = darkMode,
+                            favoriteUids = favoriteHadithUids,
+                            hadithFontSizeSp = hadithFontSizeSp,
+                            lastHadithResume = lastHadithResume,
+                            onSelectSubTab = onSelectHadithSubTab,
+                            onOpenBook = onOpenHadithBook,
+                            onCloseBook = onCloseHadithBook,
+                            onSaveHadithScrollIndex = onSaveHadithScrollIndex,
+                            onDownloadBook = onDownloadHadithBook,
+                            onDeleteBook = onDeleteHadithBook,
+                            onSearchChange = onHadithSearchChange,
+                            onFavoritesSearchChange = onHadithFavoritesSearchChange,
+                            onToggleFontFamily = onToggleHadithFontFamily,
+                            onToggleExplanation = onToggleHadithExplanation,
+                            onToggleFavorite = onToggleFavoriteHadith,
+                            onFontSizeChange = onHadithFontSizeChange,
+                            onLoadMore = onLoadMoreHadiths,
+                            onShowToast = onShowToast
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Online preview download progress dialog (for non-Archive.org PDFs cached to context.cacheDir)
+    val previewBook = state.onlinePreviewBook
+    if (previewBook != null) {
+        val prog = state.onlinePreviewProgress
+        val pct = ((prog?.progressFraction ?: 0f) * 100).toInt().coerceIn(0, 100)
+        val bytesText = if (prog != null && prog.bytesRead > 0L) {
+            val readStr = IslamicLibraryRepository.formatFileSize(prog.bytesRead)
+            val totalStr = if (prog.totalBytes > 0L) {
+                " / ${IslamicLibraryRepository.formatFileSize(prog.totalBytes)}"
+            } else ""
+            "$readStr$totalStr"
+        } else {
+            "جاري الاتصال بالخادم..."
+        }
+        AlertDialog(
+            onDismissRequest = onCancelOnlinePreview,
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "جاري تجهيز الكتاب للقراءة...",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = previewBook.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (prog != null && prog.totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = { prog.progressFraction.coerceIn(0f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = bytesText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LocalIslamicColors.current.textMuted
+                        )
+                        if (prog != null && prog.totalBytes > 0L) {
+                            Text(
+                                text = "$pct%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = onCancelOnlinePreview,
+                    modifier = Modifier.testTag("library_cancel_online_preview_button")
+                ) {
+                    Text("إلغاء", color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
+                }
+            }
         )
     }
 
@@ -244,6 +399,71 @@ fun IslamicLibraryScreen(
 }
 
 @Composable
+private fun LibrarySectionTopTabs(
+    selectedTab: LibraryTopTab,
+    onSelectTab: (LibraryTopTab) -> Unit
+) {
+    val islamic = LocalIslamicColors.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, islamic.border),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .testTag("library_top_tabs")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            LibraryTopTab.entries.forEach { tab ->
+                val isSelected = selectedTab == tab
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelectTab(tab) }
+                        .testTag("library_top_tab_${tab.id}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (tab == LibraryTopTab.PDF_BOOKS) {
+                                Icons.Default.LocalLibrary
+                            } else {
+                                Icons.Default.AutoStories
+                            },
+                            contentDescription = null,
+                            tint = if (isSelected) SoftGold else islamic.textMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = tab.arabicLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun IslamicLibraryHome(
     state: LibraryUiState,
     onSearchChange: (String) -> Unit,
@@ -285,7 +505,7 @@ private fun IslamicLibraryHome(
         modifier = Modifier
             .fillMaxSize()
             .testTag("islamic_library_screen"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Emerald & Gold Library Hero Header
@@ -323,8 +543,8 @@ private fun IslamicLibraryHome(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "المكتبة الدينية",
-                                style = MaterialTheme.typography.titleLarge,
+                                text = "الكتب الإسلامية (PDF)",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White
                             )
@@ -608,7 +828,6 @@ private fun LibraryBookCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                // Book emblem
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -659,13 +878,12 @@ private fun LibraryBookCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Badges Row: Category + Offline Status + Pages/Size + Reading Resume
+            // Badges Row: Category + Offline Status + Pages/Size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Category Badge
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = islamic.goldSoft,
@@ -680,7 +898,6 @@ private fun LibraryBookCard(
                     )
                 }
 
-                // Offline Downloaded Badge
                 if (isDownloaded) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -711,7 +928,6 @@ private fun LibraryBookCard(
 
                 Spacer(modifier = Modifier.weight(1f))
 
-                // Pages & Size metadata
                 val metaParts = buildList {
                     if (book.pagesCount > 0) add("${book.pagesCount} ص")
                     if (resolvedSizeText.isNotBlank()) add(resolvedSizeText)
@@ -726,7 +942,6 @@ private fun LibraryBookCard(
                 }
             }
 
-            // Resume / Bookmark info strip if user previously read this book
             if (readingState != null && (readingState.lastPage > 0 || readingState.bookmarkedPage != null)) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(

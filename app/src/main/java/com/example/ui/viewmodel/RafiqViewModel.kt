@@ -55,6 +55,7 @@ import com.example.data.model.LibraryDownloadProgress
 import com.example.data.model.LibraryHadith
 import com.example.data.model.LibraryReaderMode
 import com.example.data.model.LibraryReaderSession
+import com.example.data.model.LibraryTopTab
 import com.example.data.model.LibraryUiState
 import com.example.data.model.MoshafOption
 import com.example.data.model.MuezzinAudioOverride
@@ -565,8 +566,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private var libraryCatalogLoaded = false
     private var libraryDownloadJob: Job? = null
     private var libraryHeadSizeJob: Job? = null
+    private var libraryOnlinePreviewJob: Job? = null
     @Volatile
     private var libraryDownloadCancelled = false
+    @Volatile
+    private var libraryOnlinePreviewCancelled = false
 
     private val _selectedCity = MutableStateFlow(OfflineIslamicData.cities.first())
     val selectedCity: StateFlow<CityOption> = _selectedCity.asStateFlow()
@@ -975,6 +979,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTab.value = tab
 
         // Auto-release heavy in-memory arrays when navigating away so GC frees RAM on 2GB-3GB devices
+        if (previous == RafiqTab.LIBRARY && tab != RafiqTab.LIBRARY) {
+            releaseHadithMemory()
+        }
         if (previous == RafiqTab.AZKAR && tab != RafiqTab.AZKAR) {
             releaseAzkarMemory()
         }
@@ -989,6 +996,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             onAzkarTabOpened()
         } else if (tab == RafiqTab.LIBRARY) {
             onLibraryTabOpened()
+            if (_libraryState.value.selectedTopTab == LibraryTopTab.HADITH_ENCYCLOPEDIA) {
+                onHadithLibraryOpened()
+            }
         }
     }
 
@@ -4624,6 +4634,13 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectLibraryTopTab(tab: LibraryTopTab) {
+        _libraryState.update { it.copy(selectedTopTab = tab) }
+        if (tab == LibraryTopTab.HADITH_ENCYCLOPEDIA) {
+            onHadithLibraryOpened()
+        }
+    }
+
     fun updateLibrarySearch(query: String) {
         _libraryState.update { it.copy(searchQuery = query) }
     }
@@ -4850,14 +4867,159 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             emitToast("لا يوجد رابط صالح لهذا الكتاب")
             return
         }
+        val appCtx = getApplication<Application>().applicationContext
+        // If already downloaded permanently, open directly offline
+        if (_libraryState.value.downloadedBookIds.contains(book.id)) {
+            openLibraryBookOffline(book)
+            return
+        }
+
+        // Archive.org URLs -> extract identifier & open https://archive.org/embed/<identifier>
+        val archiveEmbedUrl = IslamicLibraryRepository.extractArchiveOrgEmbedUrl(book.pdfUrl)
+        if (archiveEmbedUrl != null) {
+            _libraryState.update {
+                it.copy(
+                    readerSession = LibraryReaderSession(
+                        book = book,
+                        mode = LibraryReaderMode.ONLINE_ARCHIVE_EMBED,
+                        localFilePath = null,
+                        archiveEmbedUrl = archiveEmbedUrl
+                    )
+                )
+            }
+            return
+        }
+
+        // Non-Archive.org PDFs -> cache in context.cacheDir with progress dialog & open in native PdfRenderer
+        openLibraryBookInNativeCachePreview(book)
+    }
+
+    fun openLibraryBookInNativeCachePreview(book: LibraryBook) {
+        val appCtx = getApplication<Application>().applicationContext
+        libraryOnlinePreviewJob?.cancel()
+        libraryOnlinePreviewCancelled = false
+
+        libraryOnlinePreviewJob = viewModelScope.launch {
+            // Check if already cached in cacheDir
+            val existingCached = withContext(Dispatchers.IO) {
+                IslamicLibraryRepository.getValidCachedPreviewPdfOrNull(appCtx, book.id)
+            }
+            if (existingCached != null) {
+                val rState = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getReadingState(appCtx, book.id)
+                }
+                _libraryState.update { state ->
+                    state.copy(
+                        readingStates = state.readingStates + (book.id to rState),
+                        readerSession = LibraryReaderSession(
+                            book = book,
+                            mode = LibraryReaderMode.ONLINE_NATIVE_CACHE_PDF,
+                            localFilePath = existingCached.absolutePath
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            _libraryState.update {
+                it.copy(
+                    onlinePreviewBook = book,
+                    onlinePreviewProgress = LibraryDownloadProgress(bookId = book.id)
+                )
+            }
+
+            val result = IslamicLibraryRepository.downloadBookPdfToCache(
+                context = appCtx,
+                book = book,
+                isCancelled = { libraryOnlinePreviewCancelled },
+                onProgress = { bytesRead, totalBytes ->
+                    val frac = if (totalBytes > 0L) {
+                        (bytesRead.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    _libraryState.update { state ->
+                        if (state.onlinePreviewBook?.id == book.id) {
+                            state.copy(
+                                onlinePreviewProgress = LibraryDownloadProgress(
+                                    bookId = book.id,
+                                    bytesRead = bytesRead,
+                                    totalBytes = totalBytes,
+                                    progressFraction = frac
+                                )
+                            )
+                        } else state
+                    }
+                }
+            )
+
+            _libraryState.update {
+                it.copy(
+                    onlinePreviewBook = null,
+                    onlinePreviewProgress = null
+                )
+            }
+
+            result.onSuccess { cachedFile ->
+                val rState = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getReadingState(appCtx, book.id)
+                }
+                _libraryState.update { state ->
+                    state.copy(
+                        readingStates = state.readingStates + (book.id to rState),
+                        readerSession = LibraryReaderSession(
+                            book = book,
+                            mode = LibraryReaderMode.ONLINE_NATIVE_CACHE_PDF,
+                            localFilePath = cachedFile.absolutePath
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                if (libraryOnlinePreviewCancelled || err is kotlinx.coroutines.CancellationException) {
+                    emitToast("تم إلغاء فتح الكتاب")
+                } else {
+                    emitToast(err.message ?: "تعذر تحميل الكتاب للمعاينة، تأكد من الاتصال بالإنترنت")
+                }
+            }
+        }
+    }
+
+    fun cancelLibraryOnlinePreview() {
+        libraryOnlinePreviewCancelled = true
+        libraryOnlinePreviewJob?.cancel()
         _libraryState.update {
             it.copy(
-                readerSession = LibraryReaderSession(
-                    book = book,
-                    mode = LibraryReaderMode.ONLINE_WEBVIEW,
-                    localFilePath = null
-                )
+                onlinePreviewBook = null,
+                onlinePreviewProgress = null
             )
+        }
+    }
+
+    fun saveCachedLibraryBookToOffline(book: LibraryBook) {
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            val promoted = IslamicLibraryRepository.promoteCachedPreviewToOffline(appCtx, book.id)
+            if (promoted != null) {
+                val sizes = withContext(Dispatchers.IO) {
+                    IslamicLibraryRepository.getDownloadedBookSizes(appCtx)
+                }
+                _libraryState.update { state ->
+                    val updatedSession = state.readerSession?.let { current ->
+                        if (current.book.id == book.id) {
+                            current.copy(
+                                mode = LibraryReaderMode.OFFLINE_PDF,
+                                localFilePath = promoted.absolutePath
+                            )
+                        } else current
+                    }
+                    state.copy(
+                        downloadedBookIds = sizes.keys,
+                        downloadedBookSizes = sizes,
+                        readerSession = updatedSession
+                    )
+                }
+                emitToast("تم حفظ «${book.title}» للقراءة أوفلاين ✓")
+            } else {
+                requestDownloadLibraryBook(book)
+            }
         }
     }
 
@@ -4906,6 +5068,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         surahSizeProbeJob?.cancel()
         libraryDownloadJob?.cancel()
         libraryHeadSizeJob?.cancel()
+        libraryOnlinePreviewJob?.cancel()
         // Do NOT kill active background Quran or Adhan foreground services on ViewModel clear
         // so playback survives Activity recreation / backgrounding; cleanly release idle/buffering players.
         runCatching { QuranMediaEngine.releaseIfNotPlaying() }

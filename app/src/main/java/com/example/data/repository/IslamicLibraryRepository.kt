@@ -34,8 +34,14 @@ object IslamicLibraryRepository {
 
     private const val ASSETS_CATALOG_FILE = "library_books.json"
     private const val LIBRARY_DIR_NAME = "library"
+    private const val PREVIEW_CACHE_DIR_NAME = "library_preview_cache"
     private const val CACHED_CATALOG_FILENAME = "library_catalog_cache.json"
     private const val READER_PREFS_NAME = "darb_library_reader_prefs"
+
+    private val ARCHIVE_ORG_REGEX = Regex(
+        pattern = """^https?://(?:www\.)?archive\.org/(?:download|details|embed)/([^/?#]+)""",
+        option = RegexOption.IGNORE_CASE
+    )
 
     private const val DEFAULT_REMOTE_CATALOG_URL =
         "https://raw.githubusercontent.com/sonjinwoo10s-hash/adhan-repo/main/library_books.json"
@@ -65,10 +71,62 @@ object IslamicLibraryRepository {
         return dir
     }
 
+    fun getPreviewCacheDir(context: Context): File {
+        val dir = File(context.applicationContext.cacheDir, PREVIEW_CACHE_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
     fun getBookPdfFile(context: Context, bookId: String): File {
         val safeId = sanitizeBookId(bookId)
         return File(getLibraryDir(context), "$safeId.pdf")
     }
+
+    fun getCachedPreviewPdfFile(context: Context, bookId: String): File {
+        val safeId = sanitizeBookId(bookId)
+        return File(getPreviewCacheDir(context), "$safeId.pdf")
+    }
+
+    /**
+     * Extracts `<identifier>` from an Archive.org URL (`archive.org/download/<identifier>/...`)
+     * and returns `https://archive.org/embed/<identifier>`, or null for non-Archive.org URLs.
+     */
+    fun extractArchiveOrgEmbedUrl(pdfUrl: String): String? {
+        val match = ARCHIVE_ORG_REGEX.find(pdfUrl.trim()) ?: return null
+        val identifier = match.groupValues.getOrNull(1)?.trim().orEmpty()
+        if (identifier.isEmpty()) return null
+        return "https://archive.org/embed/$identifier"
+    }
+
+    fun getValidCachedPreviewPdfOrNull(context: Context, bookId: String): File? {
+        if (bookId.isBlank()) return null
+        val file = getCachedPreviewPdfFile(context, bookId)
+        if (!file.exists()) return null
+        if (isValidPdfFile(file)) return file
+        runCatching { file.delete() }
+        return null
+    }
+
+    /**
+     * Promotes a verified preview PDF from `cacheDir` directly into permanent `filesDir/library/`
+     * so saving for offline reading completes immediately without re-downloading.
+     */
+    suspend fun promoteCachedPreviewToOffline(context: Context, bookId: String): File? =
+        withContext(Dispatchers.IO) {
+            val cached = getValidCachedPreviewPdfOrNull(context, bookId) ?: return@withContext null
+            val target = getBookPdfFile(context, bookId)
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            runCatching {
+                cached.copyTo(tmp, overwrite = true)
+                if (!isValidPdfFile(tmp)) {
+                    tmp.delete()
+                    return@runCatching null
+                }
+                atomicMoveFile(tmp, target)
+                if (isValidPdfFile(target)) target else null
+            }.getOrNull()
+        }
 
     private fun getCachedCatalogFile(context: Context): File {
         return File(getLibraryDir(context), CACHED_CATALOG_FILENAME)
@@ -207,14 +265,38 @@ object IslamicLibraryRepository {
     }
 
     /**
-     * Atomically downloads a book's PDF into `filesDir/library/{bookId}.pdf`:
-     * - Streams into `{bookId}.pdf.tmp` with live progress & cooperative cancellation
-     * - Flushes & fsyncs to disk
-     * - Validates file size > 20 KB AND valid `%PDF` magic header
-     * - Atomically renames `.pdf.tmp` -> `.pdf`
+     * Atomically downloads a book's PDF into `filesDir/library/{bookId}.pdf` for permanent offline use.
      */
     suspend fun downloadBookPdf(
         context: Context,
+        book: LibraryBook,
+        isCancelled: () -> Boolean,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+    ): Result<File> = downloadBookPdfToDestination(
+        target = getBookPdfFile(context, book.id),
+        book = book,
+        isCancelled = isCancelled,
+        onProgress = onProgress
+    )
+
+    /**
+     * Atomically downloads a book's PDF into `cacheDir/library_preview_cache/{bookId}.pdf` for
+     * instant online reading directly in the native `PdfRenderer` viewer.
+     */
+    suspend fun downloadBookPdfToCache(
+        context: Context,
+        book: LibraryBook,
+        isCancelled: () -> Boolean,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+    ): Result<File> = downloadBookPdfToDestination(
+        target = getCachedPreviewPdfFile(context, book.id),
+        book = book,
+        isCancelled = isCancelled,
+        onProgress = onProgress
+    )
+
+    private suspend fun downloadBookPdfToDestination(
+        target: File,
         book: LibraryBook,
         isCancelled: () -> Boolean,
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
@@ -231,8 +313,7 @@ object IslamicLibraryRepository {
                 return@withContext Result.failure(CancellationException("تم إلغاء التحميل"))
             }
             val attempt = downloadSinglePdf(
-                context = context,
-                bookId = book.id,
+                target = target,
                 url = url,
                 isCancelled = isCancelled,
                 onProgress = onProgress
@@ -246,13 +327,11 @@ object IslamicLibraryRepository {
     }
 
     private fun downloadSinglePdf(
-        context: Context,
-        bookId: String,
+        target: File,
         url: String,
         isCancelled: () -> Boolean,
         onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
     ): Result<File> = runCatching {
-        val target = getBookPdfFile(context, bookId)
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "${target.name}.tmp")
         if (tmp.exists()) runCatching { tmp.delete() }

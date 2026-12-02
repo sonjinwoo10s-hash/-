@@ -46,13 +46,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -126,7 +126,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URLEncoder
 
 @Composable
 fun IslamicLibraryPdfReader(
@@ -137,6 +136,8 @@ fun IslamicLibraryPdfReader(
     activeDownload: LibraryDownloadProgress?,
     onClose: () -> Unit,
     onRequestDownloadOffline: (LibraryBook) -> Unit,
+    onSaveCachedToOffline: (LibraryBook) -> Unit,
+    onOpenInNativePreview: (LibraryBook) -> Unit,
     onSwitchToOffline: (LibraryBook) -> Unit,
     onSaveLastPage: (bookId: String, pageIndex: Int, totalPages: Int) -> Unit,
     onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit
@@ -144,24 +145,31 @@ fun IslamicLibraryPdfReader(
     BackHandler { onClose() }
 
     when (session.mode) {
-        LibraryReaderMode.OFFLINE_PDF -> {
-            NativeOfflinePdfReader(
+        LibraryReaderMode.OFFLINE_PDF,
+        LibraryReaderMode.ONLINE_NATIVE_CACHE_PDF -> {
+            NativePdfReaderScreen(
                 book = session.book,
                 localFilePath = session.localFilePath.orEmpty(),
+                isTemporaryOnlineCache = session.mode == LibraryReaderMode.ONLINE_NATIVE_CACHE_PDF,
+                isBookDownloaded = isBookDownloaded,
+                activeDownload = activeDownload,
                 initialDarkMode = darkMode,
                 readingState = readingState,
                 onClose = onClose,
+                onSavePermanentlyOffline = { onSaveCachedToOffline(session.book) },
                 onSaveLastPage = onSaveLastPage,
                 onToggleBookmark = onToggleBookmark
             )
         }
-        LibraryReaderMode.ONLINE_WEBVIEW -> {
-            OnlineGoogleDocsPdfReader(
+        LibraryReaderMode.ONLINE_ARCHIVE_EMBED -> {
+            ArchiveOrgEmbedPdfReader(
                 book = session.book,
+                embedUrl = session.archiveEmbedUrl.orEmpty(),
                 isBookDownloaded = isBookDownloaded,
                 activeDownload = activeDownload,
                 onClose = onClose,
                 onRequestDownloadOffline = { onRequestDownloadOffline(session.book) },
+                onOpenInNativePreview = { onOpenInNativePreview(session.book) },
                 onSwitchToOffline = { onSwitchToOffline(session.book) }
             )
         }
@@ -219,16 +227,21 @@ private class NativePdfDocumentController(
 }
 
 @Composable
-private fun NativeOfflinePdfReader(
+private fun NativePdfReaderScreen(
     book: LibraryBook,
     localFilePath: String,
+    isTemporaryOnlineCache: Boolean,
+    isBookDownloaded: Boolean,
+    activeDownload: LibraryDownloadProgress?,
     initialDarkMode: Boolean,
     readingState: LibraryBookReadingState,
     onClose: () -> Unit,
+    onSavePermanentlyOffline: () -> Unit,
     onSaveLastPage: (bookId: String, pageIndex: Int, totalPages: Int) -> Unit,
     onToggleBookmark: (bookId: String, pageIndex: Int) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val isDownloadingThis = activeDownload?.bookId == book.id
     var readingTheme by remember(initialDarkMode) {
         mutableStateOf(if (initialDarkMode) PdfReadingTheme.NIGHT else PdfReadingTheme.LIGHT)
     }
@@ -455,7 +468,7 @@ private fun NativeOfflinePdfReader(
                                     translationX = panOffsetX
                                 },
                             contentPadding = PaddingValues(
-                                top = 88.dp,
+                                top = if (isTemporaryOnlineCache && !isBookDownloaded) 124.dp else 88.dp,
                                 bottom = 92.dp,
                                 start = 10.dp,
                                 end = 10.dp
@@ -486,15 +499,16 @@ private fun NativeOfflinePdfReader(
                 exit = slideOutVertically { -it } + fadeOut(),
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Brush.horizontalGradient(listOf(DeepGreen, EmeraldGreen)))
                         .statusBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
@@ -518,8 +532,9 @@ private fun NativeOfflinePdfReader(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val modeTag = if (isBookDownloaded) "أوفلاين" else "قراءة أونلاين"
                             Text(
-                                text = "${book.author} • ${readingTheme.arabicLabel}",
+                                text = "$modeTag • ${readingTheme.arabicLabel}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFF6DC97),
                                 maxLines = 1,
@@ -600,6 +615,73 @@ private fun NativeOfflinePdfReader(
                                     contentDescription = "حفظ علامة مرجعية للصفحة",
                                     tint = if (isCurrentPageBookmarked) SoftGold else Color.White
                                 )
+                            }
+                        }
+                    }
+
+                    // Permanent Save Offline Bar when viewing an online cached PDF
+                    if (isTemporaryOnlineCache) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.Black.copy(alpha = 0.22f))
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (isBookDownloaded) {
+                                    "تم حفظ الكتاب في مكتبتك للقراءة بدون إنترنت"
+                                } else {
+                                    "معاينة مؤقتة — احفظ الكتاب للقراءة أوفلاين دائماً"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            if (isBookDownloaded) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = SoftGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "محفوظ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = SoftGold
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = onSavePermanentlyOffline,
+                                    enabled = !isDownloadingThis,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SoftGold,
+                                        contentColor = Color(0xFF1A1405)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("native_online_save_offline_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Download,
+                                        contentDescription = "حفظ أوفلاين",
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "حفظ أوفلاين",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -814,32 +896,36 @@ private fun GoToPdfPageDialog(
     )
 }
 
+/**
+ * Dedicated Archive.org Embed WebView reader (`https://archive.org/embed/<identifier>`)
+ * replacing Google Docs gview so Archive.org books load reliably without "No preview available".
+ * Also includes top-bar buttons to open in the native PdfRenderer or download permanently offline.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun OnlineGoogleDocsPdfReader(
+private fun ArchiveOrgEmbedPdfReader(
     book: LibraryBook,
+    embedUrl: String,
     isBookDownloaded: Boolean,
     activeDownload: LibraryDownloadProgress?,
     onClose: () -> Unit,
     onRequestDownloadOffline: () -> Unit,
+    onOpenInNativePreview: () -> Unit,
     onSwitchToOffline: () -> Unit
 ) {
     val islamic = LocalIslamicColors.current
     val isDownloadingThis = activeDownload?.bookId == book.id
-    var isLoadingPage by remember(book.id) { mutableStateOf(true) }
-    var loadProgress by remember(book.id) { mutableIntStateOf(10) }
-    var loadError by remember(book.id) { mutableStateOf<String?>(null) }
-    var reloadNonce by remember(book.id) { mutableIntStateOf(0) }
+    var isLoadingPage by remember(embedUrl) { mutableStateOf(true) }
+    var loadProgress by remember(embedUrl) { mutableIntStateOf(10) }
+    var loadError by remember(embedUrl) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(embedUrl) { mutableIntStateOf(0) }
 
-    val viewerUrl = remember(book.pdfUrl, reloadNonce) {
-        val encoded = URLEncoder.encode(book.pdfUrl.trim(), "UTF-8")
-        "https://docs.google.com/gview?embedded=true&url=$encoded"
-    }
+    val activeUrl = remember(embedUrl, reloadNonce) { embedUrl }
 
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("online_pdf_reader_screen"),
+            .testTag("archive_embed_pdf_reader_screen"),
         color = MaterialTheme.colorScheme.background
     ) {
         Column(
@@ -847,7 +933,7 @@ private fun OnlineGoogleDocsPdfReader(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            // Top Bar with Book Title & Offline Download Action
+            // Top Bar with Book Title, Native Reader option, & Permanent Offline Download Action
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -882,7 +968,7 @@ private fun OnlineGoogleDocsPdfReader(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "قراءة أونلاين • ${book.author}",
+                            text = "عارض Archive.org • ${book.author}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFF6DC97),
                             maxLines = 1,
@@ -1014,27 +1100,21 @@ private fun OnlineGoogleDocsPdfReader(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "تعذر عرض الكتاب أونلاين",
+                            text = "تعذر تحميل العارض المدمج",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = loadError ?: "تأكد من الاتصال بالإنترنت أو حمّل الكتاب لقراءته بدون إنترنت.",
+                            text = loadError ?: "يمكنك فتح الكتاب مباشرة في القارئ الداخلي أو تحميله أوفلاين.",
                             style = MaterialTheme.typography.bodySmall,
                             color = islamic.textMuted,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    loadError = null
-                                    isLoadingPage = true
-                                    reloadNonce++
-                                }
-                            ) {
-                                Text("إعادة المحاولة")
+                            OutlinedButton(onClick = onOpenInNativePreview) {
+                                Text("فتح بالقارئ الداخلي")
                             }
                             if (!isBookDownloaded && !isDownloadingThis) {
                                 Button(onClick = onRequestDownloadOffline) {
@@ -1072,8 +1152,8 @@ private fun OnlineGoogleDocsPdfReader(
                                     ): Boolean {
                                         val host = request?.url?.host?.lowercase().orEmpty()
                                         val isHttps = request?.url?.scheme.equals("https", ignoreCase = true)
-                                        // Allow Google Docs / Drive viewer redirects inside WebView
-                                        return !(isHttps && (host.endsWith("google.com") || host.endsWith("googleusercontent.com")))
+                                        // Allow Archive.org embed & bookreader assets inside WebView
+                                        return !(isHttps && (host == "archive.org" || host.endsWith(".archive.org")))
                                     }
 
                                     override fun onPageFinished(view: WebView?, url: String?) {
@@ -1087,17 +1167,18 @@ private fun OnlineGoogleDocsPdfReader(
                                     ) {
                                         if (request?.isForMainFrame == true) {
                                             isLoadingPage = false
-                                            loadError = "تأكد من الاتصال بالإنترنت ثم أعد المحاولة، أو قم بتحميل الكتاب للقراءة أوفلاين."
+                                            loadError = "تأكد من الاتصال بالإنترنت أو افتح الكتاب مباشرة بالقارئ الداخلي."
                                         }
                                     }
                                 }
-                                loadUrl(viewerUrl)
+                                loadUrl(activeUrl)
                             }
                         },
                         update = { webView ->
-                            if (webView.tag != viewerUrl) {
-                                webView.tag = viewerUrl
-                                webView.loadUrl(viewerUrl)
+                            val key = "$activeUrl#$reloadNonce"
+                            if (webView.tag != key) {
+                                webView.tag = key
+                                webView.loadUrl(activeUrl)
                             }
                         },
                         modifier = Modifier.fillMaxSize()
@@ -1126,7 +1207,7 @@ private fun OnlineGoogleDocsPdfReader(
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "جاري تجهيز عارض الكتاب...",
+                                        text = "جاري تحميل عارض الكتاب...",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold
                                     )

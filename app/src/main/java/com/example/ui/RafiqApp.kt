@@ -154,6 +154,10 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val azkarFontSize by viewModel.azkarFontSize.collectAsStateWithLifecycle()
     val tasbihState by viewModel.tasbihState.collectAsStateWithLifecycle()
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+    val hadithState by viewModel.hadithState.collectAsStateWithLifecycle()
+    val favoriteHadithUids by viewModel.favoriteHadithUids.collectAsStateWithLifecycle()
+    val hadithFontSize by viewModel.hadithFontSize.collectAsStateWithLifecycle()
+    val lastHadithResume by viewModel.lastHadithResume.collectAsStateWithLifecycle()
     val toolsState by viewModel.toolsState.collectAsStateWithLifecycle()
     val allMuezzins by viewModel.allMuezzins.collectAsStateWithLifecycle()
     val activeDefaultMuezzin by viewModel.activeDefaultMuezzin.collectAsStateWithLifecycle()
@@ -240,6 +244,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     if (selectedTab != RafiqTab.HOME &&
         !quranState.isMushafOpen &&
         libraryState.readerSession == null &&
+        hadithState.openBook == null &&
         azkarState.openCategoryKey == null &&
         !muezzinLibraryOpen &&
         !reciterLibraryOpen &&
@@ -540,22 +545,44 @@ fun RafiqApp(viewModel: RafiqViewModel) {
 
                                 RafiqTab.LIBRARY -> IslamicLibraryScreen(
                                     state = libraryState,
+                                    hadithState = hadithState,
                                     darkMode = darkMode,
+                                    favoriteHadithUids = favoriteHadithUids,
+                                    hadithFontSizeSp = hadithFontSize,
+                                    lastHadithResume = lastHadithResume,
+                                    onSelectTopTab = viewModel::selectLibraryTopTab,
                                     onSearchChange = viewModel::updateLibrarySearch,
                                     onSelectCategory = viewModel::selectLibraryCategory,
                                     onRefreshCatalog = viewModel::refreshLibraryCatalog,
                                     onReadOnline = viewModel::openLibraryBookOnline,
+                                    onOpenInNativePreview = viewModel::openLibraryBookInNativeCachePreview,
                                     onOpenOffline = viewModel::openLibraryBookOffline,
                                     onRequestDownload = viewModel::requestDownloadLibraryBook,
+                                    onSaveCachedToOffline = viewModel::saveCachedLibraryBookToOffline,
                                     onDismissDownloadConfirm = viewModel::dismissLibraryDownloadConfirm,
                                     onConfirmDownload = viewModel::confirmDownloadLibraryBook,
                                     onCancelDownload = viewModel::cancelLibraryDownload,
+                                    onCancelOnlinePreview = viewModel::cancelLibraryOnlinePreview,
                                     onRequestDelete = viewModel::requestDeleteLibraryBook,
                                     onDismissDeleteConfirm = viewModel::dismissDeleteLibraryBook,
                                     onConfirmDelete = viewModel::confirmDeleteLibraryBook,
                                     onCloseReader = viewModel::closeLibraryBookReader,
                                     onSaveLastPage = viewModel::saveLibraryBookLastPage,
-                                    onToggleBookmark = viewModel::toggleLibraryBookBookmark
+                                    onToggleBookmark = viewModel::toggleLibraryBookBookmark,
+                                    onSelectHadithSubTab = viewModel::selectHadithSubTab,
+                                    onOpenHadithBook = viewModel::openHadithBook,
+                                    onCloseHadithBook = viewModel::closeHadithBook,
+                                    onSaveHadithScrollIndex = viewModel::saveHadithScrollIndex,
+                                    onDownloadHadithBook = { viewModel.downloadHadithBookOffline(it) },
+                                    onDeleteHadithBook = viewModel::deleteHadithBookOffline,
+                                    onHadithSearchChange = viewModel::updateHadithSearch,
+                                    onHadithFavoritesSearchChange = viewModel::updateHadithFavoritesSearch,
+                                    onToggleHadithFontFamily = viewModel::toggleHadithFontFamily,
+                                    onToggleHadithExplanation = viewModel::toggleHadithExplanation,
+                                    onToggleFavoriteHadith = viewModel::toggleFavoriteHadith,
+                                    onHadithFontSizeChange = viewModel::updateHadithFontSize,
+                                    onLoadMoreHadiths = viewModel::loadMoreHadiths,
+                                    onShowToast = viewModel::emitToast
                                 )
 
                                 RafiqTab.TOOLS -> ToolsScreen(
