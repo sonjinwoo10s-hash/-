@@ -109,6 +109,7 @@ fun MuezzinLibraryModal(
     adhanState: AdhanPlayerState,
     isSyncingRepo: Boolean,
     repoStatusMessage: String?,
+    repoSyncError: Boolean = false,
     cachedAdhanIds: Set<String>,
     downloadingMuezzinIds: Set<String>,
     onClose: () -> Unit,
@@ -334,8 +335,58 @@ fun MuezzinLibraryModal(
                             Text(
                                 text = repoStatusMessage,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFF6DC97),
+                                color = if (repoSyncError) Color(0xFFFDE68A) else Color(0xFFF6DC97),
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = isSyncingRepo) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .testTag("sync_muezzin_progress"),
+                        color = SoftGold,
+                        trackColor = islamic.emeraldSoft
+                    )
+                }
+
+                AnimatedVisibility(visible = !isSyncingRepo && !repoStatusMessage.isNullOrBlank()) {
+                    val statusMsg = repoStatusMessage.orEmpty()
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (repoSyncError) Color(0xFFFEE2E2) else islamic.emeraldSoft,
+                        border = BorderStroke(
+                            1.dp,
+                            if (repoSyncError) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                            .testTag("muezzin_sync_status_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (repoSyncError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = if (repoSyncError) Color(0xFFB91C1C) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = statusMsg,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (repoSyncError) Color(0xFF991B1B) else MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -1104,7 +1155,7 @@ private fun MuezzinCard(
                         text = muezzin.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = islamic.textMuted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
 

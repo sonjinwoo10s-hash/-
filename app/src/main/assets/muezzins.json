@@ -1,0 +1,100 @@
+[
+  {
+    "id": "makkah_ali_mulla",
+    "muezzin": "الشيخ علي أحمد ملا",
+    "title": "أذان المسجد الحرام",
+    "source": "المسجد الحرام — مكة المكرمة",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Makkah.mp3"
+  },
+  {
+    "id": "madinah_essam_bukhari",
+    "muezzin": "الشيخ عصام بخاري",
+    "title": "أذان المسجد النبوي (الفجر)",
+    "source": "المسجد النبوي — المدينة المنورة",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Madinah.mp3"
+  },
+  {
+    "id": "egypt_abdul_basit",
+    "muezzin": "الشيخ عبد الباسط عبد الصمد",
+    "title": "تسجيل الأذان الأصلي",
+    "source": "مصر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Abdul-Basit.mp3"
+  },
+  {
+    "id": "egypt_minshawi",
+    "muezzin": "الشيخ محمد صديق المنشاوي",
+    "title": "تسجيل الأذان الأصلي",
+    "source": "مصر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Minshawi.mp3"
+  },
+  {
+    "id": "egypt_naqshbandi",
+    "muezzin": "الشيخ سيد النقشبندي",
+    "title": "أذان خاشع",
+    "source": "مصر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Naghshbandi.mp3"
+  },
+  {
+    "id": "egypt_classic",
+    "muezzin": "الأذان المصري التراثي",
+    "title": "الأذان القاهري الأصيل",
+    "source": "مصر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Egypt.mp3"
+  },
+  {
+    "id": "kuwait_mishary_alafasy",
+    "muezzin": "الشيخ مشاري راشد العفاسي",
+    "title": "أذان الكويت العذب",
+    "source": "الخليج — الكويت",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Mishary.mp3"
+  },
+  {
+    "id": "qatar_classic",
+    "muezzin": "الأذان الخليجي — دولة قطر",
+    "title": "تسجيل الأذان الخليجي",
+    "source": "الخليج — قطر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Qatar.mp3"
+  },
+  {
+    "id": "aqsa_classic",
+    "muezzin": "مؤذن المسجد الأقصى المبارك",
+    "title": "أذان المسجد الأقصى",
+    "source": "الشام والأقصى — القدس الشريف",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Al-Aqsa.mp3"
+  },
+  {
+    "id": "bosnia_classic",
+    "muezzin": "الأذان البلقاني — سراييفو",
+    "title": "أذان البوسنة والهرسك",
+    "source": "تركيا والعالم الإسلامي — البوسنة",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Bosnia.mp3"
+  },
+  {
+    "id": "indonesia_classic",
+    "muezzin": "مؤذن جامع الاستقلال — جاكرتا",
+    "title": "الأذان الإندونيسي",
+    "source": "تركيا والعالم الإسلامي — إندونيسيا",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Indonesia.mp3"
+  },
+  {
+    "id": "fajr_makkah_dawn",
+    "muezzin": "نداء الفجر المكي",
+    "title": "أذان الفجر — الصلاة خير من النوم",
+    "source": "أذان الفجر — مكة المكرمة",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Makkah%20Fajr.mp3"
+  },
+  {
+    "id": "fajr_madinah_dawn",
+    "muezzin": "نداء الفجر المدني",
+    "title": "أذان الفجر — المسجد النبوي الشريف",
+    "source": "أذان الفجر — المدينة المنورة",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Madinah%20Fajr.mp3"
+  },
+  {
+    "id": "fajr_egypt_dawn",
+    "muezzin": "نداء الفجر المصري",
+    "title": "أذان الفجر الندي",
+    "source": "أذان الفجر — مصر",
+    "url": "https://praytimes.org/audio/adhan/Sunni/Adhan%20Egypt%20Fajr.mp3"
+  }
+]

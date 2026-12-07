@@ -10,10 +10,12 @@ import com.example.data.model.MuezzinItem
 import com.example.data.model.MuezzinRegion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -34,7 +36,8 @@ object MuezzinRepository {
     val DEFAULT_MUEZZIN_REPO_URL: String
         get() = com.example.security.SecureConfigVault.muezzinsEndpoint
 
-    private const val CACHE_JSON_FILENAME = "muezzins_cache.json"
+    private const val CATALOG_FILENAME = "muezzins.json"
+    private const val LEGACY_CACHE_JSON_FILENAME = "muezzins_cache.json"
     private const val ADHAN_CACHE_DIR = "adhan"
 
     private val httpClient: OkHttpClient by lazy {
@@ -47,14 +50,29 @@ object MuezzinRepository {
     }
 
     fun getCatalogCacheFile(context: Context): File {
-        val target = File(com.example.data.local.PersistentOfflineStorage.adhanDir(context), CACHE_JSON_FILENAME)
-        val legacy = File(context.applicationContext.filesDir, CACHE_JSON_FILENAME)
-        return com.example.data.local.PersistentOfflineStorage.migrateFileIfNeeded(legacy, target)
+        val appCtx = context.applicationContext
+        val target = File(appCtx.filesDir, CATALOG_FILENAME)
+        if (!target.exists() || target.length() <= 2L) {
+            val legacyInAdhanDir = File(
+                com.example.data.local.PersistentOfflineStorage.adhanDir(appCtx),
+                LEGACY_CACHE_JSON_FILENAME
+            )
+            val legacyInFilesDir = File(appCtx.filesDir, LEGACY_CACHE_JSON_FILENAME)
+            if (legacyInAdhanDir.exists() && legacyInAdhanDir.length() > 2L) {
+                com.example.data.local.PersistentOfflineStorage.migrateFileIfNeeded(legacyInAdhanDir, target)
+            } else if (legacyInFilesDir.exists() && legacyInFilesDir.length() > 2L) {
+                com.example.data.local.PersistentOfflineStorage.migrateFileIfNeeded(legacyInFilesDir, target)
+            }
+        }
+        return target
     }
 
     fun hasCatalogCache(context: Context): Boolean {
         val file = getCatalogCacheFile(context)
-        return file.exists() && file.length() > 2L
+        if (file.exists() && file.length() > 2L) return true
+        return runCatching {
+            context.applicationContext.assets.open(CATALOG_FILENAME).use { true }
+        }.getOrDefault(false)
     }
 
     fun getAdhanCacheDir(context: Context): File =
@@ -159,31 +177,52 @@ object MuezzinRepository {
     }
 
     /**
-     * Loads the cached GitHub JSON catalog from internal storage (`muezzins_cache.json`).
-     * Never throws; returns emptyList() if absent or unreadable.
+     * Loads the cached GitHub JSON catalog from `context.filesDir/muezzins.json`,
+     * falling back to bundled `assets/muezzins.json` if absent or invalid.
      */
     suspend fun loadCachedCatalog(context: Context): List<MuezzinItem> = withContext(Dispatchers.IO) {
-        runCatching {
+        val fromFilesDir = runCatching {
             val file = getCatalogCacheFile(context)
-            if (!file.exists() || file.length() == 0L) return@runCatching emptyList()
-            val rawJson = file.readText(Charsets.UTF_8)
-            parseMuezzinJsonArray(rawJson)
+            if (file.exists() && file.length() > 2L) {
+                parseMuezzinJsonArray(file.readText(Charsets.UTF_8))
+            } else {
+                emptyList()
+            }
+        }.getOrDefault(emptyList())
+
+        if (fromFilesDir.isNotEmpty()) return@withContext fromFilesDir
+        loadBundledAssetsCatalog(context)
+    }
+
+    suspend fun loadBundledAssetsCatalog(context: Context): List<MuezzinItem> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.applicationContext.assets.open(CATALOG_FILENAME)
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            parseMuezzinJsonArray(raw)
         }.getOrDefault(emptyList())
     }
 
     /**
-     * Fetches the JSON array from [repoUrl], validates & parses it, atomically saves
-     * it to `filesDir/muezzins_cache.json`, and returns the parsed [MuezzinItem] list.
+     * Fetches the JSON array from [repoUrl] bypassing all HTTP/CDN caches,
+     * validates & parses it, atomically saves it to `context.filesDir/muezzins.json`,
+     * and returns the parsed [MuezzinItem] list.
      */
     suspend fun syncCatalogFromRemote(
         context: Context,
         repoUrl: String = DEFAULT_MUEZZIN_REPO_URL
     ): Result<List<MuezzinItem>> = withContext(Dispatchers.IO) {
         runCatching {
+            val separator = if (repoUrl.contains("?")) "&" else "?"
+            val cacheBustedUrl = "$repoUrl${separator}v=${System.currentTimeMillis()}"
+
             val request = Request.Builder()
-                .url(repoUrl)
+                .url(cacheBustedUrl)
+                .cacheControl(CacheControl.FORCE_NETWORK)
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
                 .build()
 
             val bodyString = httpClient.newCall(request).execute().use { response ->
@@ -191,22 +230,43 @@ object MuezzinRepository {
                     throw IllegalStateException("HTTP ${response.code}")
                 }
                 response.body?.string()?.trim()
-                    ?: throw IllegalStateException("Empty response body")
+                    ?: throw IllegalStateException("استجابة فارغة من الخادم")
             }
 
             val parsed = parseMuezzinJsonArray(bodyString)
             if (parsed.isEmpty()) {
-                throw IllegalStateException("القائمة فارغة")
+                throw IllegalStateException("القائمة المستلمة فارغة أو غير صالحة")
             }
 
-            // Atomically write to internal storage (muezzins_cache.json)
+            // Atomically write to context.filesDir/muezzins.json
             val target = getCatalogCacheFile(context)
-            val tmp = File(target.parentFile, "$CACHE_JSON_FILENAME.tmp")
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "$CATALOG_FILENAME.tmp")
+            if (tmp.exists()) runCatching { tmp.delete() }
             tmp.writeText(bodyString, Charsets.UTF_8)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
+
+            val moved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                    true
+                }.getOrElse {
+                    runCatching {
+                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        true
+                    }.getOrDefault(false)
+                }
+            } else {
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+            }
+            if (!moved) {
                 target.writeText(bodyString, Charsets.UTF_8)
-                tmp.delete()
+                runCatching { tmp.delete() }
             }
 
             parsed
@@ -336,13 +396,14 @@ object MuezzinRepository {
     }
 
     /**
-     * Parses a JSON array of objects with fields:
-     * `id` (String), `name` (String), `region` (String), `isFajr` (Boolean), `url` (String)
-     * plus optional `subtitle` (String).
+     * Parses a JSON array (or wrapped object with `muezzins`/`data`/`items`/`recordings`)
+     * supporting both:
+     * - New schema: `id`, `muezzin`, `title`, `source`, `url`
+     * - Legacy schema: `id`, `name`, `region`, `subtitle`, `isFajr`, `url`
      */
     fun parseMuezzinJsonArray(rawJson: String): List<MuezzinItem> {
         return runCatching {
-            val trimmed = rawJson.trim()
+            val trimmed = rawJson.trim().removePrefix("\uFEFF")
             if (trimmed.isEmpty()) return@runCatching emptyList()
             val jsonArray = when {
                 trimmed.startsWith("[") -> JSONArray(trimmed)
@@ -351,6 +412,7 @@ object MuezzinRepository {
                     root.optJSONArray("muezzins")
                         ?: root.optJSONArray("data")
                         ?: root.optJSONArray("items")
+                        ?: root.optJSONArray("recordings")
                         ?: return@runCatching emptyList()
                 }
                 else -> return@runCatching emptyList()
@@ -361,35 +423,65 @@ object MuezzinRepository {
             for (i in 0 until jsonArray.length()) {
                 runCatching {
                     val obj = jsonArray.optJSONObject(i) ?: return@runCatching
-                    val id = obj.optString("id", "").trim()
-                    val name = obj.optString("name", "").trim()
-                    val rawRegion = obj.optString("region", "").trim()
-                    val isFajr = obj.optBoolean("isFajr", false)
-                    val url = obj.optString("url", "").trim()
-                    val optionalSubtitle = obj.optString("subtitle", "").trim()
+                    val muezzinName = firstNonBlank(obj, "muezzin", "name", "reciter")
+                    val title = firstNonBlank(obj, "title", "subtitle", "label", "description")
+                    val source = firstNonBlank(obj, "source", "region", "country", "location", "category")
+                    val url = firstNonBlank(obj, "url", "audioUrl", "audio_url", "mp3", "link")
+                    val rawId = firstNonBlank(obj, "id", "slug")
 
-                    if (id.isEmpty() || name.isEmpty()) return@runCatching
+                    val displayName = muezzinName.ifBlank { title }
+                    if (displayName.isEmpty()) return@runCatching
+
+                    val id = rawId.ifBlank {
+                        "muezzin_${i}_${abs((displayName + url).hashCode())}"
+                    }
                     if (!seenIds.add(id)) return@runCatching
 
-                    val mappedRegion = mapRegionToEnum(rawRegion, isFajr)
-                    val subtitle = when {
-                        optionalSubtitle.isNotEmpty() -> optionalSubtitle
-                        rawRegion.isNotEmpty() && rawRegion != mappedRegion.name -> {
-                            if (isFajr) "أذان الفجر • $rawRegion" else rawRegion
+                    val fallbackUrls = mutableListOf<String>()
+                    val fallbackArr = obj.optJSONArray("fallbackUrls") ?: obj.optJSONArray("fallback_urls")
+                    if (fallbackArr != null) {
+                        for (j in 0 until fallbackArr.length()) {
+                            val fb = fallbackArr.optString(j, "").trim()
+                            if (fb.isNotEmpty() && fb != url) fallbackUrls.add(fb)
                         }
-                        isFajr -> "أذان الفجر — الصلاة خير من النوم"
+                    }
+
+                    val combinedMeta = "$source $title $muezzinName"
+                    val normalizedMeta = OfflineIslamicData.normalizeArabic(combinedMeta)
+                    val isFajrFlag = obj.optBoolean("isFajr", false) ||
+                        obj.optBoolean("is_fajr", false) ||
+                        obj.optBoolean("fajr", false) ||
+                        normalizedMeta.contains("فجر") ||
+                        combinedMeta.lowercase(Locale.US).contains("fajr")
+
+                    val mappedRegion = mapRegionToEnum(combinedMeta, isFajrFlag)
+                    val subtitle = when {
+                        title.isNotEmpty() && source.isNotEmpty() -> when {
+                            title == source || title.contains(source) -> title
+                            source.contains(title) -> source
+                            else -> "$title • $source"
+                        }
+                        title.isNotEmpty() -> title
+                        source.isNotEmpty() && source != mappedRegion.name -> {
+                            if (isFajrFlag && !OfflineIslamicData.normalizeArabic(source).contains("فجر")) {
+                                "أذان الفجر • $source"
+                            } else {
+                                source
+                            }
+                        }
+                        isFajrFlag -> "أذان الفجر — الصلاة خير من النوم"
                         else -> mappedRegion.label
                     }
 
                     result.add(
                         MuezzinItem(
                             id = id,
-                            name = name,
+                            name = displayName,
                             subtitle = subtitle,
                             region = mappedRegion.name,
                             primaryUrl = url,
-                            fallbackUrls = emptyList(),
-                            isFajr = isFajr || mappedRegion == MuezzinRegion.FAJR,
+                            fallbackUrls = fallbackUrls,
+                            isFajr = isFajrFlag || mappedRegion == MuezzinRegion.FAJR,
                             isCustom = false
                         )
                     )
@@ -399,34 +491,51 @@ object MuezzinRepository {
         }.getOrDefault(emptyList())
     }
 
+    private fun firstNonBlank(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val value = obj.optString(key, "").trim()
+            if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return ""
+    }
+
     private fun mapRegionToEnum(rawRegion: String, isFajr: Boolean): MuezzinRegion {
         if (rawRegion.isBlank()) {
             return if (isFajr) MuezzinRegion.FAJR else MuezzinRegion.HARAMAIN
         }
         // Direct enum name match (case-insensitive)
-        MuezzinRegion.entries.find { it.name.equals(rawRegion, ignoreCase = true) }?.let {
+        MuezzinRegion.entries.find { it.name.equals(rawRegion.trim(), ignoreCase = true) }?.let {
             if (it != MuezzinRegion.ALL && it != MuezzinRegion.FAVORITES) return it
         }
 
-        val lower = rawRegion.lowercase()
+        val lower = rawRegion.lowercase(Locale.US)
         val normAr = OfflineIslamicData.normalizeArabic(rawRegion)
 
         return when {
-            lower.contains("fajr") || normAr.contains("فجر") -> MuezzinRegion.FAJR
+            isFajr || lower.contains("fajr") || normAr.contains("فجر") -> MuezzinRegion.FAJR
             lower.contains("haram") || lower.contains("makkah") || lower.contains("mecca") ||
                 lower.contains("madin") || lower.contains("medin") ||
-                normAr.contains("حرمين") || normAr.contains("مكه") || normAr.contains("مدينه") ->
+                normAr.contains("حرمين") || normAr.contains("حرم") ||
+                normAr.contains("مكه") || normAr.contains("مدينه") || normAr.contains("نبوي") ->
                 MuezzinRegion.HARAMAIN
-            lower.contains("egypt") || lower.contains("misr") || normAr.contains("مصر") ->
+            lower.contains("egypt") || lower.contains("misr") || lower.contains("cairo") ||
+                normAr.contains("مصر") || normAr.contains("قاهر") || normAr.contains("ازهر") ->
                 MuezzinRegion.EGYPT
             lower.contains("gulf") || lower.contains("khaleej") || lower.contains("kuwait") ||
                 lower.contains("saudi") || lower.contains("qatar") || lower.contains("uae") ||
-                normAr.contains("خليج") || normAr.contains("كويت") || normAr.contains("سعود") ->
+                lower.contains("bahrain") || lower.contains("oman") ||
+                normAr.contains("خليج") || normAr.contains("كويت") || normAr.contains("سعود") ||
+                normAr.contains("قطر") || normAr.contains("امارات") || normAr.contains("بحرين") ||
+                normAr.contains("عمان") ->
                 MuezzinRegion.GULF
             lower.contains("levant") || lower.contains("aqsa") || lower.contains("sham") ||
                 lower.contains("syria") || lower.contains("palestin") || lower.contains("leban") ||
-                lower.contains("jerusalem") || lower.contains("quds") ||
+                lower.contains("jordan") || lower.contains("jerusalem") || lower.contains("quds") ||
                 normAr.contains("شام") || normAr.contains("اقصي") || normAr.contains("قدس") ||
+                normAr.contains("فلسطين") || normAr.contains("اردن") ||
                 normAr.contains("سوري") || normAr.contains("لبنان") || normAr.contains("دمشق") ||
                 normAr.contains("حلب") ->
                 MuezzinRegion.LEVANT_AQSA
@@ -434,9 +543,9 @@ object MuezzinRepository {
                 lower.contains("alger") || lower.contains("tunis") || lower.contains("bosn") ||
                 lower.contains("indones") || lower.contains("global") || lower.contains("world") ||
                 normAr.contains("تركي") || normAr.contains("مغرب") || normAr.contains("جزائر") ||
-                normAr.contains("بوسن") || normAr.contains("اندونيس") || normAr.contains("عالم") ->
+                normAr.contains("تونس") || normAr.contains("بوسن") || normAr.contains("اندونيس") ||
+                normAr.contains("عالم") ->
                 MuezzinRegion.TURKEY_MAGHREB
-            isFajr -> MuezzinRegion.FAJR
             else -> MuezzinRegion.TURKEY_MAGHREB
         }
     }

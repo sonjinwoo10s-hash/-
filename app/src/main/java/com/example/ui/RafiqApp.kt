@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -190,6 +191,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val adhanSilenceOnFlip by viewModel.adhanSilenceOnFlip.collectAsStateWithLifecycle()
     val isSyncingMuezzinRepo by viewModel.isSyncingMuezzinRepo.collectAsStateWithLifecycle()
     val muezzinRepoStatus by viewModel.muezzinRepoStatus.collectAsStateWithLifecycle()
+    val muezzinRepoError by viewModel.muezzinRepoError.collectAsStateWithLifecycle()
     val cachedAdhanIds by viewModel.cachedAdhanIds.collectAsStateWithLifecycle()
     val downloadingMuezzinIds by viewModel.downloadingMuezzinIds.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
@@ -274,7 +276,6 @@ fun RafiqApp(viewModel: RafiqViewModel) {
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 topBar = {
                     if (!isFullScreenQuran) {
                         RafiqTopBar(
@@ -659,6 +660,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                     adhanState = adhanState,
                     isSyncingRepo = isSyncingMuezzinRepo,
                     repoStatusMessage = muezzinRepoStatus,
+                    repoSyncError = muezzinRepoError,
                     cachedAdhanIds = cachedAdhanIds,
                     downloadingMuezzinIds = downloadingMuezzinIds,
                     onClose = viewModel::closeMuezzinLibrary,
@@ -817,6 +819,15 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                     onDismiss = viewModel::dismissReliabilityPrompt
                 )
             }
+
+            // Global Snackbar overlay placed above full-screen modals so feedback is always visible
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
 
             // 5-Second Full-Screen Welcome Splash Overlay (shown strictly once per app launch)
             DarbWelcomeSplashOverlay(

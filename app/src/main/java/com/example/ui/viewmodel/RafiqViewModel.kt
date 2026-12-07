@@ -427,6 +427,9 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private val _muezzinRepoStatus = MutableStateFlow<String?>(null)
     val muezzinRepoStatus: StateFlow<String?> = _muezzinRepoStatus.asStateFlow()
 
+    private val _muezzinRepoError = MutableStateFlow(false)
+    val muezzinRepoError: StateFlow<Boolean> = _muezzinRepoError.asStateFlow()
+
     private val _cachedAdhanIds = MutableStateFlow<Set<String>>(emptySet())
     val cachedAdhanIds: StateFlow<Set<String>> = _cachedAdhanIds.asStateFlow()
 
@@ -747,6 +750,7 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     private val activeSurahAudioDownloads = mutableSetOf<String>()
     private var hadithFavoritesLoaded = false
     private var muezzinCatalogLoaded = false
+    private var muezzinRemoteSyncedOnce = false
     private var pendingMushafSurah: Int? = null
     private var pendingMushafAyah: Int = 1
 
@@ -902,12 +906,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { PrayerLogStore.ensureRestoredFromBackupFile(appCtx) }
                     runCatching { OfflineHadithRepository.cleanupLegacyRemovedBooks(appCtx) }
                     runCatching {
-                        if (MuezzinRepository.hasCatalogCache(appCtx)) {
-                            val cachedMuezzins = MuezzinRepository.loadCachedCatalog(appCtx)
-                            if (cachedMuezzins.isNotEmpty()) {
-                                _repoMuezzins.value = cachedMuezzins
-                                muezzinCatalogLoaded = true
-                            }
+                        val cachedMuezzins = MuezzinRepository.loadCachedCatalog(appCtx)
+                        if (cachedMuezzins.isNotEmpty()) {
+                            _repoMuezzins.value = cachedMuezzins
+                            muezzinCatalogLoaded = true
                         }
                         _cachedAdhanIds.value = MuezzinRepository.getAllCachedAdhanIds(appCtx)
                     }
@@ -3706,19 +3708,17 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 MuezzinRepository.getAllCachedAdhanIds(appCtx)
             }
             if (!muezzinCatalogLoaded) {
-                muezzinCatalogLoaded = true
-                if (withContext(Dispatchers.IO) { MuezzinRepository.hasCatalogCache(appCtx) }) {
-                    val cachedList = MuezzinRepository.loadCachedCatalog(appCtx)
-                    if (cachedList.isNotEmpty()) {
-                        _repoMuezzins.value = cachedList
-                        _muezzinRepoStatus.value = "محفوظ محلياً (${cachedList.size} مؤذن)"
-                        autoDownloadSelectedMuezzinsIfPending()
-                    } else {
-                        syncMuezzinRepo(isAutoFirstLaunch = true)
+                val cachedList = MuezzinRepository.loadCachedCatalog(appCtx)
+                if (cachedList.isNotEmpty()) {
+                    _repoMuezzins.value = cachedList
+                    muezzinCatalogLoaded = true
+                    if (_muezzinRepoStatus.value.isNullOrBlank()) {
+                        _muezzinRepoStatus.value = "النسخة المحلية (${cachedList.size} تسجيل)"
                     }
-                } else {
-                    syncMuezzinRepo(isAutoFirstLaunch = true)
                 }
+            }
+            if (!muezzinRemoteSyncedOnce) {
+                syncMuezzinRepo(isAutoFirstLaunch = true)
             } else {
                 autoDownloadSelectedMuezzinsIfPending()
             }
@@ -3733,31 +3733,44 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
         if (_isSyncingMuezzinRepo.value) return
         viewModelScope.launch {
             _isSyncingMuezzinRepo.value = true
+            _muezzinRepoError.value = false
+            _muezzinRepoStatus.value = "جاري تحديث القائمة من الإنترنت..."
             val appCtx = getApplication<Application>().applicationContext
             val result = MuezzinRepository.syncCatalogFromRemote(appCtx)
             result.onSuccess { syncedList ->
+                muezzinRemoteSyncedOnce = true
+                muezzinCatalogLoaded = true
                 _repoMuezzins.value = syncedList
                 _cachedAdhanIds.value = withContext(Dispatchers.IO) {
                     MuezzinRepository.getAllCachedAdhanIds(appCtx)
                 }
-                _muezzinRepoStatus.value = "تم التحديث (${syncedList.size} مؤذن)"
-                emitToast("تم تحديث قائمة المؤذنين: تم تحميل ${syncedList.size} مؤذناً")
+                _muezzinRepoError.value = false
+                val msg = "تم تحديث القائمة: ${syncedList.size} تسجيل ✓"
+                _muezzinRepoStatus.value = msg
+                emitToast(msg)
                 autoDownloadSelectedMuezzinsIfPending()
-            }.onFailure {
-                // Cleanly fall back to offline cache without crashing
+            }.onFailure { err ->
+                // Cleanly fall back to filesDir/muezzins.json or assets/muezzins.json without crashing
                 val cached = MuezzinRepository.loadCachedCatalog(appCtx)
                 if (cached.isNotEmpty()) {
                     _repoMuezzins.value = cached
-                    _muezzinRepoStatus.value = "وضع عدم الاتصال — نسخة محفوظة (${cached.size} مؤذن)"
+                    muezzinCatalogLoaded = true
+                }
+                _muezzinRepoError.value = true
+                val detail = err.message?.take(48).orEmpty()
+                _muezzinRepoStatus.value = if (cached.isNotEmpty()) {
+                    "تعذّر التحديث من الإنترنت — يتم عرض النسخة المحلية (${cached.size} تسجيل)"
+                } else if (detail.isNotBlank()) {
+                    "تعذّر التحديث ($detail)"
                 } else {
-                    _muezzinRepoStatus.value = "تعذّر الاتصال — يتم عرض القائمة المدمجة"
+                    "تعذّر التحديث، تأكد من الاتصال بالإنترنت"
                 }
                 if (!isAutoFirstLaunch) {
                     emitToast(
                         if (cached.isNotEmpty()) {
-                            "تعذّر التحديث — تم تحميل ${cached.size} مؤذناً من النسخة المحفوظة"
+                            "تعذّر التحديث من الإنترنت — تم الإبقاء على النسخة المحلية (${cached.size} تسجيل)"
                         } else {
-                            "تعذّر التحديث، تأكد من الاتصال بالإنترنت"
+                            "تعذّر تحديث القائمة، تأكد من الاتصال بالإنترنت"
                         }
                     )
                 }
