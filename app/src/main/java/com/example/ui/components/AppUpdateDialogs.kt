@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,9 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -440,12 +445,17 @@ fun AppUpdateOverlayHost(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FloatingUpdateAvailableDialog(
     release: AppReleaseInfo,
     onUpdateNow: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val changelogItems = release.changelogItems.ifEmpty {
+        AppUpdateManager.parseChangelogItems(release.releaseNotes)
+    }
+
     Dialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(
@@ -462,7 +472,7 @@ private fun FloatingUpdateAvailableDialog(
                 color = DeepGreenDark,
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
-                    .widthIn(max = 400.dp)
+                    .widthIn(max = 420.dp)
                     .testTag("update_available_floating_dialog")
             ) {
                 Box(
@@ -501,7 +511,6 @@ private fun FloatingUpdateAvailableDialog(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        // Header title
                         Text(
                             text = "تحديث جديد متاح!",
                             style = MaterialTheme.typography.titleLarge,
@@ -510,12 +519,25 @@ private fun FloatingUpdateAvailableDialog(
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        if (release.releaseTitle.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = release.releaseTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NightReadGold.copy(alpha = 0.92f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.testTag("update_release_title")
+                            )
+                        }
 
-                        // Version badge (+ optional APK size pill)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Version badge, APK size pill & release date pill
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
@@ -530,6 +552,34 @@ private fun FloatingUpdateAvailableDialog(
                                     color = NightReadGold,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                                 )
+                            }
+
+                            if (release.publishedDateLabel.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.10f),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                                    modifier = Modifier.testTag("update_release_date_badge")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarToday,
+                                            contentDescription = null,
+                                            tint = NightReadGold,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = release.publishedDateLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White.copy(alpha = 0.90f)
+                                        )
+                                    }
+                                }
                             }
 
                             if (release.assetSizeBytes > 0L) {
@@ -549,7 +599,7 @@ private fun FloatingUpdateAvailableDialog(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
                             text = "الإصدار الحالي لديك: v${AppUpdateManager.normalizeVersionTag(BuildConfig.VERSION_NAME)}",
@@ -558,45 +608,74 @@ private fun FloatingUpdateAvailableDialog(
                             textAlign = TextAlign.Center
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                        // Release notes label
-                        Text(
-                            text = "ما الجديد في هذا الإصدار:",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = NightReadGold,
+                        // Structured Release Notes Header
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.NewReleases,
+                                contentDescription = null,
+                                tint = NightReadGold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "ما الجديد في هذا التحديث",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = NightReadGold
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Scrollable release notes container
+                        // Scrollable structured changelog container
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = CardDark.copy(alpha = 0.68f),
-                            border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.30f)),
+                            color = CardDark.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, SoftGold.copy(alpha = 0.32f)),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 72.dp, max = 210.dp)
+                                .heightIn(min = 80.dp, max = 230.dp)
+                                .testTag("update_release_notes_text")
                         ) {
-                            Box(
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .verticalScroll(rememberScrollState())
-                                    .padding(14.dp)
+                                    .padding(horizontal = 14.dp, vertical = 14.dp)
                             ) {
-                                Text(
-                                    text = release.releaseNotes,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    modifier = Modifier.testTag("update_release_notes_text")
-                                )
+                                changelogItems.forEach { bullet ->
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = null,
+                                            tint = NightReadGold,
+                                            modifier = Modifier
+                                                .padding(top = 3.dp)
+                                                .size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = bullet,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White.copy(alpha = 0.94f),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        // Action buttons: Primary gold "تحديث الآن" & Secondary outlined "إلغاء"
+                        // Action buttons: Direct download button & Secondary outlined cancel button
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -610,7 +689,7 @@ private fun FloatingUpdateAvailableDialog(
                                     contentColor = MaterialTheme.colorScheme.onSecondary
                                 ),
                                 modifier = Modifier
-                                    .weight(1.35f)
+                                    .weight(1.45f)
                                     .heightIn(min = 48.dp)
                                     .testTag("update_now_button")
                             ) {
@@ -621,7 +700,11 @@ private fun FloatingUpdateAvailableDialog(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "تحميل التحديث الآن",
+                                    text = if (release.hasDirectApkAsset) {
+                                        "تحميل التحديث الآن"
+                                    } else {
+                                        "فتح صفحة التحميل"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -636,12 +719,12 @@ private fun FloatingUpdateAvailableDialog(
                                     contentColor = Color.White.copy(alpha = 0.92f)
                                 ),
                                 modifier = Modifier
-                                    .weight(0.95f)
+                                    .weight(0.85f)
                                     .heightIn(min = 48.dp)
                                     .testTag("update_cancel_button")
                             ) {
                                 Text(
-                                    text = "إلغاء",
+                                    text = "لاحقاً",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold
                                 )

@@ -19,20 +19,28 @@ import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 data class AppReleaseInfo(
     val versionName: String,
     val tagName: String,
+    val releaseTitle: String = "",
+    val publishedDateLabel: String = "",
+    val changelogItems: List<String> = emptyList(),
     val releaseNotes: String,
     val downloadUrl: String,
     val htmlUrl: String,
@@ -77,6 +85,10 @@ object AppUpdateManager {
     private const val LEGACY_APK_FILE_NAME = "rafiq-al-muslim-update.apk"
     private const val LEGACY_TMP_FILE_NAME = "rafiq-al-muslim-update.apk.tmp"
 
+    private const val REMOTE_CHANGELOG_URL =
+        "https://raw.githubusercontent.com/sonjinwoo10s-hash/adhan-repo/main/changelog.json"
+    private const val CHANGELOG_CACHE_FILENAME = "changelog.json"
+
     private const val PREFS_NAME = "app_update_prefs"
     private const val KEY_LAST_CHECK_MS = "last_update_check_ms"
     private const val KEY_DISMISSED_AT_MS = "update_popup_dismissed_at_ms"
@@ -86,6 +98,15 @@ object AppUpdateManager {
 
     private val LEADING_NON_NUMERIC_REGEX = Regex("^[^0-9]+")
     private val SEMVER_EXTRACT_REGEX = Regex("(\\d+(?:\\.\\d+)+)")
+    private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+    private val URL_REGEX = Regex("https?://\\S+")
+    private val BY_AUTHOR_IN_REGEX = Regex("\\s+by\\s+@\\S+(?:\\s+in\\s+.*)?$", RegexOption.IGNORE_CASE)
+    private val PAREN_PR_OR_HASH_REGEX = Regex("\\s*[(\\[](?:#\\d+|[0-9a-fA-F]{7,40})[)\\]]")
+    private val LEADING_HASH_REGEX = Regex("^[0-9a-fA-F]{7,40}\\s*[:\\-–—]?\\s*")
+    private val TRAILING_HASH_REGEX = Regex("\\s*[-–—]?\\s*[0-9a-fA-F]{7,40}$")
+    private val COMMIT_PREFIX_REGEX = Regex("^(?:feat|fix|perf|refactor|ui|style|docs|chore|build|ci)(?:\\([^)]*\\))?:\\s*", RegexOption.IGNORE_CASE)
+    private val HTML_COMMENT_REGEX = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+    private const val DEFAULT_FALLBACK_NOTE = "تحسينات عامة على الأداء واستقرار التطبيق وتحديث البيانات."
 
     private val apiHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -268,8 +289,35 @@ object AppUpdateManager {
                 )
             }
 
-            val notes = json.optString("body", "").trim()
-                .ifBlank { "يتضمن هذا التحديث تحسينات في الأداء وإصلاحات عامة." }
+            val rawBody = json.optString("body", "").trim()
+            val githubChangelogItems = parseChangelogItemsOrEmpty(rawBody)
+
+            val publishedAtRaw = json.optString("published_at", "").trim()
+                .ifBlank { json.optString("created_at", "").trim() }
+            val githubDateLabel = formatReleaseDateArabic(publishedAtRaw)
+
+            // Priority 1: Repository changelog.json (fresh remote -> filesDir/changelog.json -> assets/changelog.json)
+            val matchedRepoChangelog = fetchOrLoadChangelogEntry(
+                context = context,
+                targetVersion = resolvedCleanVersion,
+                targetTag = rawTag
+            )
+
+            val finalChangelogItems = when {
+                matchedRepoChangelog != null && matchedRepoChangelog.items.isNotEmpty() ->
+                    matchedRepoChangelog.items
+                githubChangelogItems.isNotEmpty() ->
+                    githubChangelogItems
+                else -> listOf(DEFAULT_FALLBACK_NOTE)
+            }
+
+            val resolvedTitle = matchedRepoChangelog?.title?.takeIf { it.isNotBlank() }
+                ?: cleanReleaseTitle(releaseTitle, resolvedCleanVersion)
+
+            val resolvedDateLabel = matchedRepoChangelog?.dateLabel?.takeIf { it.isNotBlank() }
+                ?: githubDateLabel
+
+            val notes = finalChangelogItems.joinToString("\n") { "• $it" }
 
             val htmlUrl = json.optString("html_url", "").trim()
                 .takeIf { it.startsWith("https://") }
@@ -300,6 +348,9 @@ object AppUpdateManager {
                 AppReleaseInfo(
                     versionName = resolvedCleanVersion,
                     tagName = rawTag.ifBlank { "v$resolvedCleanVersion" },
+                    releaseTitle = resolvedTitle,
+                    publishedDateLabel = resolvedDateLabel,
+                    changelogItems = finalChangelogItems,
                     releaseNotes = notes,
                     downloadUrl = finalDownloadUrl,
                     htmlUrl = htmlUrl,
@@ -566,6 +617,339 @@ object AppUpdateManager {
             val digits = segment.trim().takeWhile { it.isDigit() }
             digits.toIntOrNull()
         }
+    }
+
+    private data class RepoChangelogEntry(
+        val version: String,
+        val tag: String,
+        val title: String,
+        val dateLabel: String,
+        val items: List<String>
+    )
+
+    private fun getChangelogCacheFile(context: Context): File =
+        File(context.applicationContext.filesDir, CHANGELOG_CACHE_FILENAME)
+
+    private fun fetchOrLoadChangelogEntry(
+        context: Context,
+        targetVersion: String,
+        targetTag: String
+    ): RepoChangelogEntry? {
+        val remoteEntries = fetchRemoteChangelogEntries(context)
+        val cachedEntries = if (remoteEntries.isEmpty()) loadLocalOrAssetChangelogEntries(context) else emptyList()
+        val entries = remoteEntries.ifEmpty { cachedEntries }
+        if (entries.isEmpty()) return null
+
+        val cleanTarget = normalizeVersionTag(targetVersion)
+        val cleanTag = normalizeVersionTag(targetTag).ifBlank { cleanTarget }
+
+        // 1. Exact version/tag semantic match
+        entries.firstOrNull { entry ->
+            val entryVer = normalizeVersionTag(entry.version.ifBlank { entry.tag })
+            entryVer.isNotBlank() &&
+                (entryVer == cleanTarget ||
+                    entryVer == cleanTag ||
+                    compareSemanticVersions(entryVer, cleanTarget) == 0)
+        }?.let { return it }
+
+        // 2. Top entry if it explicitly lacks a version or matches the target tag string directly
+        val top = entries.firstOrNull()
+        if (top != null &&
+            (top.version.isBlank() && top.tag.isBlank() ||
+                top.tag.equals(targetTag, ignoreCase = true))
+        ) {
+            return top
+        }
+
+        return null
+    }
+
+    private fun fetchRemoteChangelogEntries(context: Context): List<RepoChangelogEntry> {
+        return runCatching {
+            val sep = if (REMOTE_CHANGELOG_URL.contains("?")) "&" else "?"
+            val url = "${REMOTE_CHANGELOG_URL}${sep}v=${System.currentTimeMillis()}"
+            val request = Request.Builder()
+                .url(url)
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+                .header("Pragma", "no-cache")
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
+                .build()
+
+            val body = apiHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use ""
+                response.body?.string()?.trim().orEmpty()
+            }
+            if (body.isBlank()) return@runCatching emptyList()
+
+            val parsed = parseChangelogJson(body)
+            if (parsed.isNotEmpty()) {
+                saveChangelogJsonAtomically(context, body)
+            }
+            parsed
+        }.getOrDefault(emptyList())
+    }
+
+    private fun loadLocalOrAssetChangelogEntries(context: Context): List<RepoChangelogEntry> {
+        val fromFiles = runCatching {
+            val file = getChangelogCacheFile(context)
+            if (file.exists() && file.length() > 2L) {
+                parseChangelogJson(file.readText(Charsets.UTF_8))
+            } else {
+                emptyList()
+            }
+        }.getOrDefault(emptyList())
+        if (fromFiles.isNotEmpty()) return fromFiles
+
+        return runCatching {
+            val raw = context.applicationContext.assets.open(CHANGELOG_CACHE_FILENAME)
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+            parseChangelogJson(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveChangelogJsonAtomically(context: Context, rawJson: String) {
+        runCatching {
+            val target = getChangelogCacheFile(context)
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, "$CHANGELOG_CACHE_FILENAME.tmp")
+            if (tmp.exists()) runCatching { tmp.delete() }
+            tmp.writeText(rawJson, Charsets.UTF_8)
+            val moved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    Files.move(
+                        tmp.toPath(),
+                        target.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                    true
+                }.getOrElse {
+                    runCatching {
+                        Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        true
+                    }.getOrDefault(false)
+                }
+            } else {
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+            }
+            if (!moved) {
+                target.writeText(rawJson, Charsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
+        }
+    }
+
+    private fun parseChangelogJson(rawJson: String): List<RepoChangelogEntry> {
+        return runCatching {
+            val trimmed = rawJson.trim().removePrefix("\uFEFF")
+            if (trimmed.isBlank()) return@runCatching emptyList()
+
+            val entries = mutableListOf<RepoChangelogEntry>()
+            when {
+                trimmed.startsWith("[") -> {
+                    val arr = JSONArray(trimmed)
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { parseSingleChangelogObject(it) }?.let { entries.add(it) }
+                    }
+                }
+                trimmed.startsWith("{") -> {
+                    val root = JSONObject(trimmed)
+                    val arr = root.optJSONArray("releases")
+                        ?: root.optJSONArray("versions")
+                        ?: root.optJSONArray("changelog")
+                        ?: root.optJSONArray("items")
+                        ?: root.optJSONArray("data")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            arr.optJSONObject(i)?.let { parseSingleChangelogObject(it) }?.let { entries.add(it) }
+                        }
+                    } else if (root.has("version") || root.has("tag") || root.has("notes") || root.has("changes")) {
+                        parseSingleChangelogObject(root)?.let { entries.add(it) }
+                    } else {
+                        // Map keyed by version tag (e.g., { "1.36": { ... }, "1.35": { ... } })
+                        val keys = root.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            val child = root.optJSONObject(k) ?: continue
+                            parseSingleChangelogObject(child, fallbackVersion = k)?.let { entries.add(it) }
+                        }
+                    }
+                }
+            }
+            entries
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseSingleChangelogObject(
+        obj: JSONObject,
+        fallbackVersion: String = ""
+    ): RepoChangelogEntry? {
+        val version = firstNonBlank(obj, "version", "versionName", "version_name").ifBlank { fallbackVersion }
+        val tag = firstNonBlank(obj, "tag", "tagName", "tag_name")
+        val title = firstNonBlank(obj, "title", "name", "heading")
+        val rawDate = firstNonBlank(obj, "date", "releaseDate", "release_date", "published_at", "publishedAt")
+        val dateLabel = formatReleaseDateArabic(rawDate).ifBlank { rawDate }
+
+        val items = mutableListOf<String>()
+        val arrayKeys = listOf("notes", "changes", "items", "bullets", "highlights", "changelog")
+        for (key in arrayKeys) {
+            val arr = obj.optJSONArray(key)
+            if (arr != null && arr.length() > 0) {
+                for (i in 0 until arr.length()) {
+                    val rawLine = arr.optString(i, "").trim()
+                    items.addAll(parseChangelogItemsOrEmpty(rawLine))
+                }
+                break
+            }
+        }
+
+        if (items.isEmpty()) {
+            val textNotes = firstNonBlank(
+                obj,
+                "notes",
+                "changes",
+                "changelog",
+                "description",
+                "body",
+                "summary"
+            )
+            if (textNotes.isNotBlank()) {
+                items.addAll(parseChangelogItemsOrEmpty(textNotes))
+            }
+        }
+
+        val deduped = items.distinct().take(15)
+        if (deduped.isEmpty() && version.isBlank() && tag.isBlank()) return null
+
+        return RepoChangelogEntry(
+            version = version,
+            tag = tag,
+            title = title,
+            dateLabel = dateLabel,
+            items = deduped
+        )
+    }
+
+    private fun firstNonBlank(obj: JSONObject, vararg keys: String): String {
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val value = obj.optString(key, "").trim()
+            if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+                return value
+            }
+        }
+        return ""
+    }
+
+    private fun cleanReleaseTitle(rawTitle: String, cleanVersion: String): String {
+        val trimmed = rawTitle.trim()
+        if (trimmed.isBlank()) return ""
+        val withoutAppPrefix = trimmed
+            .replace("درب المسلم", "")
+            .replace("رفيق المسلم", "")
+            .replace("v$cleanVersion", "", ignoreCase = true)
+            .replace(cleanVersion, "")
+            .trim(' ', '-', '–', '—', ':', '•', '|')
+        return withoutAppPrefix
+    }
+
+    fun parseChangelogItems(rawBody: String): List<String> {
+        return parseChangelogItemsOrEmpty(rawBody).ifEmpty { listOf(DEFAULT_FALLBACK_NOTE) }
+    }
+
+    fun parseChangelogItemsOrEmpty(rawBody: String): List<String> {
+        if (rawBody.isBlank()) return emptyList()
+
+        val cleanedBody = HTML_COMMENT_REGEX.replace(rawBody, "")
+        val items = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
+
+        for (rawLine in cleanedBody.lines()) {
+            var line = rawLine.trim()
+            if (line.isBlank()) continue
+
+            // Skip horizontal rules and markdown boilerplate headers
+            if (line.all { it == '-' || it == '*' || it == '_' || it == '=' }) continue
+            val lowerLine = line.lowercase(Locale.US)
+            if (lowerLine.contains("full changelog") ||
+                lowerLine.startsWith("**full changelog") ||
+                lowerLine.startsWith("new contributors") ||
+                lowerLine.contains("what's changed") ||
+                lowerLine.contains("what's new") ||
+                lowerLine.startsWith("## changelog") ||
+                lowerLine.startsWith("### changelog") ||
+                line.contains("ما الجديد في هذا التحديث") ||
+                line.contains("ما الجديد في هذا الإصدار")
+            ) {
+                continue
+            }
+
+            // Convert [text](url) -> text and strip raw URLs (such as download links)
+            line = MARKDOWN_LINK_REGEX.replace(line) { it.groupValues[1] }
+            line = BY_AUTHOR_IN_REGEX.replace(line, "")
+            line = URL_REGEX.replace(line, "")
+            line = PAREN_PR_OR_HASH_REGEX.replace(line, "")
+
+            // Strip list markers, heading hashes, and inline markdown formatting
+            line = line
+                .replace(Regex("^#{1,6}\\s*"), "")
+                .replace(Regex("^[-*+•▪▫]+\\s*"), "")
+                .replace(Regex("^\\d+[.)]\\s+"), "")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+                .trim()
+
+            line = COMMIT_PREFIX_REGEX.replace(line, "").trim()
+            line = LEADING_HASH_REGEX.replace(line, "").trim()
+            line = TRAILING_HASH_REGEX.replace(line, "").trim()
+            line = line.replace(Regex("\\s{2,}"), " ").trim(' ', '-', '–', '—', ':')
+
+            if (line.isBlank()) continue
+            val normLower = line.lowercase(Locale.US)
+            if (normLower == "download" || normLower == "apk" || normLower == "التحميل" || normLower == "رابط التحميل") {
+                continue
+            }
+
+            if (seen.add(line)) {
+                items.add(line)
+                if (items.size >= 15) break
+            }
+        }
+
+        return items
+    }
+
+    fun formatReleaseDateArabic(isoDate: String): String {
+        val raw = isoDate.trim()
+        if (raw.isBlank()) return ""
+        val normalized = raw.replace(Regex("\\.\\d+Z$"), "Z")
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd"
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(normalized)
+            }.getOrNull()
+            if (parsed != null) {
+                return runCatching {
+                    SimpleDateFormat("d MMMM yyyy", Locale.forLanguageTag("ar")).apply {
+                        timeZone = TimeZone.getDefault()
+                    }.format(parsed)
+                }.getOrElse {
+                    SimpleDateFormat("yyyy/MM/dd", Locale.US).format(parsed)
+                }
+            }
+        }
+        return ""
     }
 
     private fun hasApkZipSignature(file: File): Boolean {
