@@ -42,6 +42,8 @@ import com.example.data.model.AyahItem
 import com.example.data.model.AyahRepeatMode
 import com.example.data.model.CalculatedWakeupTime
 import com.example.data.model.CityOption
+import com.example.data.model.CourseFilterKeys
+import com.example.data.model.CoursesUiState
 import com.example.data.model.DailyQuote
 import com.example.data.model.FajrAlarmSettings
 import com.example.data.model.FajrTimeCalculator
@@ -49,6 +51,7 @@ import com.example.data.model.HadithBookItem
 import com.example.data.model.HadithChapters
 import com.example.data.model.HadithSection
 import com.example.data.model.HisnCategory
+import com.example.data.model.IslamicCourse
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
 import com.example.data.model.LibraryCategoryKeys
@@ -78,6 +81,7 @@ import com.example.data.model.TasbihState
 import com.example.data.model.WorshipTask
 import com.example.data.model.ZikrItem
 import com.example.data.remote.IslamicNetworkClient
+import com.example.data.repository.CoursesRepository
 import com.example.data.repository.GlobalLocationConfig
 import com.example.data.repository.GlobalLocationRepository
 import com.example.data.repository.GlobalSearchResult
@@ -277,6 +281,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val favoriteHadithUids: StateFlow<Set<String>> = prefs.favoriteHadithUidsFlow.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
+    )
+
+    val favoriteCourseIds: StateFlow<Set<String>> = prefs.favoriteCourseIdsFlow.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet()
     )
 
@@ -579,6 +587,12 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var libraryOnlinePreviewCancelled = false
 
+    // Islamic & Ramadan Courses ("الدورات العلمية والرمضانية") state
+    private val _coursesState = MutableStateFlow(CoursesUiState())
+    val coursesState: StateFlow<CoursesUiState> = _coursesState.asStateFlow()
+    private var coursesLocalLoaded = false
+    private var coursesRemoteSyncedOnce = false
+
     private val _selectedCity = MutableStateFlow(OfflineIslamicData.cities.first())
     val selectedCity: StateFlow<CityOption> = _selectedCity.asStateFlow()
 
@@ -800,6 +814,11 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
                 syncAlertSoundsCatalog(manual = false)
             }
         }
+        // Preload cached/bundled courses for Home featured banner and offline readiness
+        viewModelScope.launch {
+            delay(1_200L)
+            onCoursesSectionOpened()
+        }
         viewModelScope.launch {
             runCatching {
                 val appCtx = getApplication<Application>().applicationContext
@@ -1010,8 +1029,10 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
             onAzkarTabOpened()
         } else if (tab == RafiqTab.LIBRARY) {
             onLibraryTabOpened()
-            if (_libraryState.value.selectedTopTab == LibraryTopTab.HADITH_ENCYCLOPEDIA) {
-                onHadithLibraryOpened()
+            when (_libraryState.value.selectedTopTab) {
+                LibraryTopTab.HADITH_ENCYCLOPEDIA -> onHadithLibraryOpened()
+                LibraryTopTab.COURSES -> onCoursesSectionOpened()
+                LibraryTopTab.PDF_BOOKS -> Unit
             }
         }
     }
@@ -4735,9 +4756,132 @@ class RafiqViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLibraryTopTab(tab: LibraryTopTab) {
         _libraryState.update { it.copy(selectedTopTab = tab) }
-        if (tab == LibraryTopTab.HADITH_ENCYCLOPEDIA) {
-            onHadithLibraryOpened()
+        when (tab) {
+            LibraryTopTab.HADITH_ENCYCLOPEDIA -> onHadithLibraryOpened()
+            LibraryTopTab.COURSES -> onCoursesSectionOpened()
+            LibraryTopTab.PDF_BOOKS -> Unit
         }
+    }
+
+    // =========================================================================
+    // MODULE I: ISLAMIC & RAMADAN COURSES ("الدورات العلمية والرمضانية")
+    // =========================================================================
+
+    fun openCoursesSection() {
+        _libraryState.update { it.copy(selectedTopTab = LibraryTopTab.COURSES) }
+        selectTab(RafiqTab.LIBRARY)
+        onCoursesSectionOpened()
+    }
+
+    fun onCoursesSectionOpened() {
+        val appCtx = getApplication<Application>().applicationContext
+        if (coursesLocalLoaded && _coursesState.value.courses.isNotEmpty()) {
+            if (!coursesRemoteSyncedOnce) {
+                refreshCourses(silent = true)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _coursesState.update { it.copy(isLoading = true, errorMessage = null) }
+            val courses = CoursesRepository.loadCourses(appCtx)
+            coursesLocalLoaded = courses.isNotEmpty()
+            _coursesState.update {
+                it.copy(
+                    courses = courses,
+                    isLoading = false,
+                    errorMessage = if (courses.isEmpty()) "تعذر تحميل قائمة الدورات حالياً" else null
+                )
+            }
+            refreshCourses(silent = true)
+        }
+    }
+
+    fun refreshCourses(silent: Boolean = false) {
+        if (_coursesState.value.isRefreshing) return
+        val appCtx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            _coursesState.update { it.copy(isRefreshing = !silent, errorMessage = null) }
+            val result = CoursesRepository.refreshCoursesFromRemote(appCtx)
+            result.onSuccess { courses ->
+                coursesLocalLoaded = true
+                coursesRemoteSyncedOnce = true
+                val availableCategories = courses.map {
+                    it.category.trim().ifEmpty { CourseFilterKeys.DEFAULT_CATEGORY }
+                }.toSet()
+                _coursesState.update { state ->
+                    val currentSel = state.selectedFilter
+                    val validSelection = if (
+                        currentSel == CourseFilterKeys.ALL ||
+                        currentSel == CourseFilterKeys.FAVORITES ||
+                        currentSel == CourseFilterKeys.FEATURED ||
+                        availableCategories.contains(currentSel)
+                    ) {
+                        currentSel
+                    } else {
+                        CourseFilterKeys.ALL
+                    }
+                    state.copy(
+                        courses = courses,
+                        selectedFilter = validSelection,
+                        isRefreshing = false,
+                        isLoading = false,
+                        statusMessage = "تم تحديث الدورات (${courses.size} دورة)",
+                        errorMessage = null
+                    )
+                }
+                if (!silent) {
+                    emitToast("تم تحديث الدورات العلمية والرمضانية (${courses.size} دورة) ✓")
+                }
+            }.onFailure {
+                _coursesState.update { state ->
+                    state.copy(
+                        isRefreshing = false,
+                        isLoading = false,
+                        statusMessage = if (silent) state.statusMessage else "القائمة المحلية جاهزة (${state.courses.size} دورة)"
+                    )
+                }
+                if (!silent) {
+                    emitToast("تعذّر التحديث من الإنترنت — تم الإبقاء على النسخة المحلية")
+                }
+            }
+        }
+    }
+
+    fun updateCourseSearch(query: String) {
+        _coursesState.update { it.copy(searchQuery = query) }
+    }
+
+    fun selectCourseFilter(filterKey: String) {
+        _coursesState.update { it.copy(selectedFilter = filterKey) }
+    }
+
+    fun openCourseInAppWebView(course: IslamicCourse) {
+        if (course.url.isBlank()) {
+            emitToast("لا يوجد رابط متاح لهذه الدورة حالياً")
+            return
+        }
+        _coursesState.update { it.copy(activeWebCourse = course) }
+    }
+
+    fun closeCourseWebView() {
+        _coursesState.update { it.copy(activeWebCourse = null) }
+    }
+
+    fun toggleFavoriteCourse(course: IslamicCourse) {
+        val current = favoriteCourseIds.value
+        val next = if (current.contains(course.id)) {
+            current - course.id
+        } else {
+            current + course.id
+        }
+        viewModelScope.launch {
+            prefs.saveFavoriteCourseIds(next)
+        }
+        emitToast(
+            if (next.contains(course.id)) "تم حفظ «${course.title}» في المفضلة ✓"
+            else "تمت إزالة «${course.title}» من المفضلة"
+        )
     }
 
     fun updateLibrarySearch(query: String) {

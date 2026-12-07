@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
@@ -134,6 +135,8 @@ fun ToolsScreen(
     onOpenFajrAlarm: () -> Unit,
     onOpenPrayerAlertsSettings: () -> Unit,
     onOpenPrayerTracker: () -> Unit,
+    coursesCount: Int,
+    onOpenCourses: () -> Unit,
     onExportPrayerBackupJson: () -> String,
     onImportPrayerBackupJson: (String) -> Unit,
     onOpenGlobalLocationSettings: () -> Unit,
@@ -394,6 +397,69 @@ fun ToolsScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "فتح مكتبة المؤذنين",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // 0C. Islamic & Ramadan Courses Card
+        item(key = "courses_entry") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_courses_card")
+                    .clickable(onClick = onOpenCourses),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.55f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(islamic.goldSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.School,
+                                contentDescription = "الدورات العلمية والرمضانية",
+                                tint = islamic.goldText
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "الدورات العلمية والرمضانية",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (coursesCount > 0) {
+                                    "تصفح $coursesCount دورة شرعية ورمضانية موثوقة"
+                                } else {
+                                    "دورات شرعية وبرامج استعداد لرمضان"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "فتح الدورات العلمية والرمضانية",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
@@ -89,6 +90,7 @@ import com.example.data.model.AdhanPlayerState
 import com.example.data.model.CalculatedWakeupTime
 import com.example.data.model.DailyQuote
 import com.example.data.model.FajrAlarmSettings
+import com.example.data.model.IslamicCourse
 import com.example.data.model.MuezzinItem
 import com.example.data.model.PrayerTimesUiState
 import com.example.data.model.QuranBookmark
@@ -131,6 +133,9 @@ fun HomeScreen(
     onToggleTask: (String) -> Unit,
     onContinueReading: () -> Unit,
     onRotateInspiration: () -> Unit,
+    featuredCourse: IslamicCourse?,
+    coursesCount: Int,
+    onOpenCourses: () -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -173,6 +178,15 @@ fun HomeScreen(
                 hijriDayOffset = hijriDayOffset,
                 maghribAdjustmentMinutes = maghribAdjustmentMinutes,
                 onShowToast = onShowToast
+            )
+        }
+
+        // 2B. Islamic & Ramadan Courses Shortcut Card
+        item(key = "courses_shortcut_card") {
+            CoursesHomeBannerCard(
+                featuredCourse = featuredCourse,
+                coursesCount = coursesCount,
+                onClick = onOpenCourses
             )
         }
 
@@ -1190,6 +1204,120 @@ private fun ContinueReadingBanner(
                         contentDescription = null,
                         tint = Color(0xFF1A1405),
                         modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoursesHomeBannerCard(
+    featuredCourse: IslamicCourse?,
+    coursesCount: Int,
+    onClick: () -> Unit
+) {
+    val islamic = LocalIslamicColors.current
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_courses_shortcut_card")
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.2.dp, islamic.gold.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(islamic.emeraldSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.School,
+                        contentDescription = "الدورات العلمية والرمضانية",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "الدورات العلمية والرمضانية",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (featuredCourse != null) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = islamic.goldSoft,
+                                border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.7f))
+                            ) {
+                                Text(
+                                    text = "مميزة",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = islamic.goldText,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = featuredCourse?.title
+                            ?: if (coursesCount > 0) "تصفح $coursesCount دورة شرعية ورمضانية موثوقة"
+                            else "دورات شرعية ورمضانية موثوقة • تصفح واحفظ المفضلة",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = islamic.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primary
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "تصفح",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }

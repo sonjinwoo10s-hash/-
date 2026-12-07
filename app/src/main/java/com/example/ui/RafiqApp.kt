@@ -154,6 +154,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     val azkarFontSize by viewModel.azkarFontSize.collectAsStateWithLifecycle()
     val tasbihState by viewModel.tasbihState.collectAsStateWithLifecycle()
     val libraryState by viewModel.libraryState.collectAsStateWithLifecycle()
+    val coursesState by viewModel.coursesState.collectAsStateWithLifecycle()
+    val favoriteCourseIds by viewModel.favoriteCourseIds.collectAsStateWithLifecycle()
     val hadithState by viewModel.hadithState.collectAsStateWithLifecycle()
     val favoriteHadithUids by viewModel.favoriteHadithUids.collectAsStateWithLifecycle()
     val hadithFontSize by viewModel.hadithFontSize.collectAsStateWithLifecycle()
@@ -238,12 +240,13 @@ fun RafiqApp(viewModel: RafiqViewModel) {
     }
 
     val isFullScreenQuran = (selectedTab == RafiqTab.QURAN && quranState.isMushafOpen) ||
-        (selectedTab == RafiqTab.LIBRARY && libraryState.readerSession != null)
+        (selectedTab == RafiqTab.LIBRARY && (libraryState.readerSession != null || coursesState.activeWebCourse != null))
 
     // Back press from secondary tabs returns to Home
     if (selectedTab != RafiqTab.HOME &&
         !quranState.isMushafOpen &&
         libraryState.readerSession == null &&
+        coursesState.activeWebCourse == null &&
         hadithState.openBook == null &&
         azkarState.openCategoryKey == null &&
         !muezzinLibraryOpen &&
@@ -455,6 +458,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onToggleTask = viewModel::toggleWorshipTask,
                                     onContinueReading = viewModel::openBookmarkedSurah,
                                     onRotateInspiration = viewModel::rotateInspiration,
+                                    featuredCourse = coursesState.courses.firstOrNull { it.isFeatured },
+                                    coursesCount = coursesState.courses.size,
+                                    onOpenCourses = viewModel::openCoursesSection,
                                     onShowToast = viewModel::emitToast
                                 )
 
@@ -585,6 +591,14 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onToggleFavoriteHadith = viewModel::toggleFavoriteHadith,
                                     onHadithFontSizeChange = viewModel::updateHadithFontSize,
                                     onLoadMoreHadiths = viewModel::loadMoreHadiths,
+                                    coursesState = coursesState,
+                                    favoriteCourseIds = favoriteCourseIds,
+                                    onCourseSearchChange = viewModel::updateCourseSearch,
+                                    onSelectCourseFilter = viewModel::selectCourseFilter,
+                                    onRefreshCourses = { viewModel.refreshCourses(silent = false) },
+                                    onOpenCourse = viewModel::openCourseInAppWebView,
+                                    onCloseCourseWebView = viewModel::closeCourseWebView,
+                                    onToggleFavoriteCourse = viewModel::toggleFavoriteCourse,
                                     onShowToast = viewModel::emitToast
                                 )
 
@@ -611,6 +625,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onOpenFajrAlarm = viewModel::openFajrAlarmSettings,
                                     onOpenPrayerAlertsSettings = viewModel::openPrayerAlertsSettings,
                                     onOpenPrayerTracker = viewModel::openPrayerTracker,
+                                    coursesCount = coursesState.courses.size,
+                                    onOpenCourses = viewModel::openCoursesSection,
                                     onExportPrayerBackupJson = viewModel::exportPrayerBackupJson,
                                     onImportPrayerBackupJson = viewModel::importPrayerBackupJson,
                                     onGpsLocation = viewModel::onGpsLocationDetected,

@@ -1,8 +1,9 @@
 package com.example.data.model
 
 enum class LibraryTopTab(val id: String, val arabicLabel: String) {
-    PDF_BOOKS("pdf_books", "الكتب الإسلامية (PDF)"),
-    HADITH_ENCYCLOPEDIA("hadith_encyclopedia", "موسوعة الحديث الشريف")
+    PDF_BOOKS("pdf_books", "الكتب (PDF)"),
+    HADITH_ENCYCLOPEDIA("hadith_encyclopedia", "موسوعة الحديث"),
+    COURSES("courses", "الدورات العلمية")
 }
 
 object LibraryCategoryKeys {

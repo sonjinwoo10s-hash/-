@@ -97,6 +97,9 @@ class AppPreferences(private val context: Context) {
         // Adhan Quick-Silence Controls (both ON by default)
         val ADHAN_SILENCE_ON_VOLUME = booleanPreferencesKey("adhan_silence_on_volume")
         val ADHAN_SILENCE_ON_FLIP = booleanPreferencesKey("adhan_silence_on_flip")
+
+        // Islamic & Ramadan Courses Bookmarks
+        val FAVORITE_COURSE_IDS = stringSetPreferencesKey("favorite_course_ids")
     }
 
     private val safeDataFlow: Flow<Preferences> = context.rafiqDataStore.data.catch {
@@ -279,6 +282,10 @@ class AppPreferences(private val context: Context) {
         if (bookId.isNullOrBlank()) null
         else bookId to prefs.safeGetInt(Keys.LAST_HADITH_SCROLL_INDEX, 0).coerceAtLeast(0)
     }.catch { emit(null) }
+
+    val favoriteCourseIdsFlow: Flow<Set<String>> = safeDataFlow.map { prefs ->
+        prefs.safeGetStringSet(Keys.FAVORITE_COURSE_IDS, emptySet())
+    }.catch { emit(emptySet()) }
 
     suspend fun setDarkMode(enabled: Boolean) {
         runCatching { context.rafiqDataStore.edit { it[Keys.DARK_MODE] = enabled } }
@@ -495,5 +502,9 @@ class AppPreferences(private val context: Context) {
                 it[Keys.LAST_HADITH_SCROLL_INDEX] = scrollIndex.coerceAtLeast(0)
             }
         }
+    }
+
+    suspend fun saveFavoriteCourseIds(ids: Set<String>) {
+        runCatching { context.rafiqDataStore.edit { it[Keys.FAVORITE_COURSE_IDS] = ids } }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,8 +62,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.OfflineIslamicData
+import com.example.data.model.CoursesUiState
 import com.example.data.model.HadithBookItem
+import com.example.data.model.IslamicCourse
 import com.example.data.model.LibraryBook
 import com.example.data.model.LibraryBookReadingState
 import com.example.data.model.LibraryCategoryChip
@@ -122,9 +126,19 @@ fun IslamicLibraryScreen(
     onToggleFavoriteHadith: (LibraryHadith) -> Unit,
     onHadithFontSizeChange: (Float) -> Unit,
     onLoadMoreHadiths: () -> Unit,
+    // Islamic & Ramadan Courses ("الدورات العلمية والرمضانية") callbacks
+    coursesState: CoursesUiState,
+    favoriteCourseIds: Set<String>,
+    onCourseSearchChange: (String) -> Unit,
+    onSelectCourseFilter: (String) -> Unit,
+    onRefreshCourses: () -> Unit,
+    onOpenCourse: (IslamicCourse) -> Unit,
+    onCloseCourseWebView: () -> Unit,
+    onToggleFavoriteCourse: (IslamicCourse) -> Unit,
     onShowToast: (String) -> Unit
 ) {
     val activeSession = state.readerSession
+    val activeWebCourse = coursesState.activeWebCourse
     if (activeSession != null) {
         IslamicLibraryPdfReader(
             session = activeSession,
@@ -139,6 +153,14 @@ fun IslamicLibraryScreen(
             onSwitchToOffline = onOpenOffline,
             onSaveLastPage = onSaveLastPage,
             onToggleBookmark = onToggleBookmark
+        )
+    } else if (activeWebCourse != null) {
+        CourseWebViewScreen(
+            course = activeWebCourse,
+            isFavorite = favoriteCourseIds.contains(activeWebCourse.id),
+            onClose = onCloseCourseWebView,
+            onToggleFavorite = { onToggleFavoriteCourse(activeWebCourse) },
+            onShowToast = onShowToast
         )
     } else {
         val showTopSwitcher = !(state.selectedTopTab == LibraryTopTab.HADITH_ENCYCLOPEDIA && hadithState.openBook != null)
@@ -188,6 +210,18 @@ fun IslamicLibraryScreen(
                             onToggleFavorite = onToggleFavoriteHadith,
                             onFontSizeChange = onHadithFontSizeChange,
                             onLoadMore = onLoadMoreHadiths,
+                            onShowToast = onShowToast
+                        )
+                    }
+                    LibraryTopTab.COURSES -> {
+                        CoursesScreen(
+                            state = coursesState,
+                            favoriteCourseIds = favoriteCourseIds,
+                            onSearchChange = onCourseSearchChange,
+                            onSelectFilter = onSelectCourseFilter,
+                            onRefreshCourses = onRefreshCourses,
+                            onOpenCourse = onOpenCourse,
+                            onToggleFavorite = onToggleFavoriteCourse,
                             onShowToast = onShowToast
                         )
                     }
@@ -440,24 +474,25 @@ private fun LibrarySectionTopTabs(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 11.dp),
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = if (tab == LibraryTopTab.PDF_BOOKS) {
-                                Icons.Default.LocalLibrary
-                            } else {
-                                Icons.Default.AutoStories
+                            imageVector = when (tab) {
+                                LibraryTopTab.PDF_BOOKS -> Icons.Default.LocalLibrary
+                                LibraryTopTab.HADITH_ENCYCLOPEDIA -> Icons.Default.AutoStories
+                                LibraryTopTab.COURSES -> Icons.Default.School
                             },
                             contentDescription = null,
                             tint = if (isSelected) SoftGold else islamic.textMuted,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = tab.arabicLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
