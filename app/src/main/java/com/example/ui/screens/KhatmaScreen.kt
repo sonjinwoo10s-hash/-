@@ -73,6 +73,7 @@ import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.RoyalDarkGreen
+import com.example.ui.vfx.RoyalCelebrationBurst
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,6 +97,7 @@ fun KhatmaScreen(
     var selectedPresetDays by remember { mutableIntStateOf(30) }
     var customDaysText by remember { mutableStateOf("") }
     var selectedUnit by remember { mutableStateOf(KhatmaUnit.PAGES) }
+    var celebrationTrigger by remember { mutableIntStateOf(0) }
 
     val activePlan = remember(plans, activePlanId) {
         plans.firstOrNull { it.id == activePlanId } ?: plans.firstOrNull()
@@ -212,29 +214,39 @@ fun KhatmaScreen(
                         val estDate = dateFormat.format(Date(activePlan.estimatedCompletionMillis()))
                         val behind = activePlan.isBehindSchedule()
 
-                        RoyalGoldFrameCard(showPatternOverlay = true, borderAlpha = 0.55f) {
+                        RoyalGoldFrameCard(
+                            showPatternOverlay = true,
+                            borderAlpha = 0.55f,
+                            enableGoldSweep = activePlan.remainingPages <= 0
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                RoyalProgressRing(
-                                    progress = activePlan.progressFraction,
-                                    size = 112.dp,
-                                    strokeWidth = 9.dp
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = "${(activePlan.progressFraction * 100).toInt()}%",
-                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = islamic.goldText
-                                        )
-                                        Text(
-                                            text = "الجزء ${activePlan.currentJuz}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = islamic.textMuted
-                                        )
+                                Box(contentAlignment = Alignment.Center) {
+                                    RoyalProgressRing(
+                                        progress = activePlan.progressFraction,
+                                        size = 112.dp,
+                                        strokeWidth = 9.dp
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = "${(activePlan.progressFraction * 100).toInt()}%",
+                                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                                color = islamic.goldText
+                                            )
+                                            Text(
+                                                text = "الجزء ${activePlan.currentJuz}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = islamic.textMuted
+                                            )
+                                        }
                                     }
+                                    RoyalCelebrationBurst(
+                                        triggerKey = celebrationTrigger,
+                                        modifier = Modifier.size(132.dp)
+                                    )
                                 }
 
                                 Column(
@@ -319,6 +331,7 @@ fun KhatmaScreen(
                                             Button(
                                                 onClick = {
                                                     plans = KhatmaStore.markPagesCompleted(context, activePlan.id, todayRange.last)
+                                                    celebrationTrigger++
                                                     onShowToast("تقبل الله طاعتك! تم تحديث تقدم الختمة ✓")
                                                 },
                                                 modifier = Modifier

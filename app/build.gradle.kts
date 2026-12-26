@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.rafiqalmuslim.kzmpxr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 38
-    versionName = "1.38"
+    versionCode = 39
+    versionName = "1.39"
 
     buildConfigField("String", "AI_BASE_URL", "\"https://api.xkiro.com/v1\"")
     buildConfigField("String", "AI_MODEL", "\"qwen/qwen3.8-max:free\"")

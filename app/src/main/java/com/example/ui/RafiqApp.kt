@@ -2,6 +2,15 @@ package com.example.ui
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,11 +113,21 @@ import com.example.ui.screens.PrayerTrackerScreen
 import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.ReciterLibraryModal
 import com.example.ui.screens.ToolsScreen
+import com.example.ui.theme.AntiqueGold
+import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.DeepGreen
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.RafiqAlMuslimTheme
 import com.example.ui.theme.SoftGold
+import com.example.ui.vfx.LocalRoyalVfxState
+import com.example.ui.vfx.PrayerAtmosphere
+import com.example.ui.vfx.RoyalAtmosphericBackdrop
+import com.example.ui.vfx.RoyalCrescentGlow
+import com.example.ui.vfx.RoyalGoldenLightRays
+import com.example.ui.vfx.RoyalMovingArabesqueOverlay
+import com.example.ui.vfx.rememberRoyalVfxRuntimeState
+import com.example.ui.vfx.royalGoldSweep
 import com.example.ui.viewmodel.RafiqTab
 import com.example.ui.viewmodel.RafiqViewModel
 import kotlinx.coroutines.delay
@@ -279,6 +299,19 @@ fun RafiqApp(viewModel: RafiqViewModel) {
         BackHandler { viewModel.selectTab(RafiqTab.HOME) }
     }
 
+    val nextPrayerKey = remember(prayerState.prayers) {
+        prayerState.prayers.firstOrNull { it.isNext }?.key
+    }
+    val prayerAtmosphere = remember(nextPrayerKey, prayerState.nextPrayerName) {
+        PrayerAtmosphere.resolveFromPrayerTimes(
+            nextPrayerKey = nextPrayerKey,
+            nextPrayerName = prayerState.nextPrayerName,
+            hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        )
+    }
+    val vfxState = rememberRoyalVfxRuntimeState(atmosphere = prayerAtmosphere)
+
+    CompositionLocalProvider(LocalRoyalVfxState provides vfxState) {
     RafiqAlMuslimTheme(darkTheme = darkMode) {
         val islamic = LocalIslamicColors.current
 
@@ -289,8 +322,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
         ) {
             val useNavigationRail = maxWidth >= 680.dp
 
+            RoyalAtmosphericBackdrop(modifier = Modifier.fillMaxSize()) {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 topBar = {
                     if (!isFullScreenQuran) {
@@ -336,8 +370,23 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                         onExpand = { fullQuranPlayerOpen = true }
                                     )
                                 }
+                                // Subtle metallic gold hairline separator above nav bar
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    Color.Transparent,
+                                                    AntiqueGold.copy(alpha = if (islamic.isDark) 0.42f else 0.28f),
+                                                    Color.Transparent
+                                                )
+                                            )
+                                        )
+                                )
                                 NavigationBar(
-                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                                     tonalElevation = 4.dp,
                                     modifier = Modifier.testTag("bottom_nav_bar")
                                 ) {
@@ -347,10 +396,19 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                             selected = selected,
                                             onClick = { viewModel.selectTab(tab) },
                                             icon = {
-                                                Icon(
-                                                    imageVector = tabIcon(tab, selected),
-                                                    contentDescription = tab.label
-                                                )
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    if (selected && vfxState.enableAtmosphere) {
+                                                        RoyalCrescentGlow(
+                                                            modifier = Modifier.size(34.dp),
+                                                            glowColor = if (islamic.isDark) ChampagneGold else AntiqueGold,
+                                                            maxAlpha = if (islamic.isDark) 0.30f else 0.18f
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = tabIcon(tab, selected),
+                                                        contentDescription = tab.label
+                                                    )
+                                                }
                                             },
                                             label = {
                                                 Text(
@@ -363,9 +421,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                                 )
                                             },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                                indicatorColor = islamic.emeraldSoft,
+                                                selectedIconColor = if (islamic.isDark) ChampagneGold else MaterialTheme.colorScheme.primary,
+                                                selectedTextColor = if (islamic.isDark) ChampagneGold else MaterialTheme.colorScheme.primary,
+                                                indicatorColor = if (islamic.isDark) AntiqueGold.copy(alpha = 0.20f) else islamic.emeraldSoft,
                                                 unselectedIconColor = islamic.textMuted,
                                                 unselectedTextColor = islamic.textMuted
                                             ),
@@ -416,16 +474,25 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     selected = selected,
                                     onClick = { viewModel.selectTab(tab) },
                                     icon = {
-                                        Icon(
-                                            imageVector = tabIcon(tab, selected),
-                                            contentDescription = tab.label
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (selected && vfxState.enableAtmosphere) {
+                                                RoyalCrescentGlow(
+                                                    modifier = Modifier.size(34.dp),
+                                                    glowColor = if (islamic.isDark) ChampagneGold else AntiqueGold,
+                                                    maxAlpha = if (islamic.isDark) 0.30f else 0.18f
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = tabIcon(tab, selected),
+                                                contentDescription = tab.label
+                                            )
+                                        }
                                     },
                                     label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = islamic.emeraldSoft
+                                        selectedIconColor = if (islamic.isDark) ChampagneGold else MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = if (islamic.isDark) ChampagneGold else MaterialTheme.colorScheme.primary,
+                                        indicatorColor = if (islamic.isDark) AntiqueGold.copy(alpha = 0.20f) else islamic.emeraldSoft
                                     )
                                 )
                             }
@@ -447,7 +514,32 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                             val dailyVerse = remember(inspirationIdx) { viewModel.currentDailyVerse() }
                             val dailyHadith = remember(inspirationIdx) { viewModel.currentDailyHadith() }
 
-                            when (selectedTab) {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    if (!vfxState.enableTransitions) {
+                                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                    } else {
+                                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                        (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                                            slideInHorizontally(
+                                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                                                initialOffsetX = { fullWidth -> dir * (fullWidth / 16) }
+                                            ) +
+                                            scaleIn(
+                                                initialScale = 0.982f,
+                                                animationSpec = tween(300, easing = FastOutSlowInEasing)
+                                            )) togetherWith
+                                            (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                                slideOutHorizontally(
+                                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                                    targetOffsetX = { fullWidth -> -dir * (fullWidth / 24) }
+                                                ))
+                                    }
+                                },
+                                label = "royal_tab_transition"
+                            ) { activeTab ->
+                            when (activeTab) {
                                 RafiqTab.HOME -> HomeScreen(
                                     globalLocation = globalLocation,
                                     hijriDayOffset = hijriDayOffset,
@@ -664,9 +756,11 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onShowToast = viewModel::emitToast
                                 )
                             }
+                            }
                         }
                     }
                 }
+            }
             }
 
             if (muezzinLibraryOpen) {
@@ -913,6 +1007,7 @@ fun RafiqApp(viewModel: RafiqViewModel) {
             )
         }
     }
+    }
 }
 
 @Composable
@@ -1021,13 +1116,18 @@ private fun RafiqTopBar(
                     )
                 )
             )
+            .royalGoldSweep(alpha = 0.08f, durationMillis = 8200)
             .statusBarsPadding()
     ) {
-        com.example.ui.components.RoyalGeometricPatternOverlay(
+        RoyalMovingArabesqueOverlay(
             modifier = Modifier.matchParentSize(),
-            color = com.example.ui.theme.ChampagneGold,
+            color = ChampagneGold,
             alpha = 0.05f,
             cellSizeDp = 48.dp
+        )
+        RoyalGoldenLightRays(
+            modifier = Modifier.matchParentSize(),
+            intensity = 0.55f
         )
         Row(
             modifier = Modifier
@@ -1037,11 +1137,18 @@ private fun RafiqTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                DarbBrandIconEmblem(
-                    size = 44.dp,
-                    cornerRadius = 13.dp,
-                    borderWidth = 1.2.dp
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    RoyalCrescentGlow(
+                        modifier = Modifier.size(58.dp),
+                        glowColor = ChampagneGold,
+                        maxAlpha = 0.24f
+                    )
+                    DarbBrandIconEmblem(
+                        size = 44.dp,
+                        cornerRadius = 13.dp,
+                        borderWidth = 1.2.dp
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     DarbCalligraphyTitle(fontSize = 25.sp)

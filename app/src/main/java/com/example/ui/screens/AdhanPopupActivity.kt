@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,8 +75,17 @@ import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.RafiqAlMuslimTheme
 import com.example.ui.theme.RoyalDarkGreen
 import com.example.ui.theme.TajawalFontFamily
+import com.example.ui.vfx.LocalRoyalVfxState
+import com.example.ui.vfx.PrayerAtmosphere
+import com.example.ui.vfx.RoyalCrescentGlow
+import com.example.ui.vfx.RoyalGoldenDustParticles
+import com.example.ui.vfx.RoyalGoldenLightRays
+import com.example.ui.vfx.RoyalMovingArabesqueOverlay
+import com.example.ui.vfx.RoyalVfxLevel
+import com.example.ui.vfx.rememberRoyalVfxRuntimeState
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -102,13 +112,27 @@ class AdhanPopupActivity : ComponentActivity() {
         val visualSettings = AdhanVisualPrefs.load(this)
 
         setContent {
-            RafiqAlMuslimTheme(darkTheme = true) {
-                AdhanPopupScreen(
+            val baseAtmosphere = remember(prayerKey, prayerName) {
+                PrayerAtmosphere.fromCurrentPrayerKey(
+                    prayerKey = prayerKey,
                     prayerName = prayerName,
-                    prayerTime = prayerTime,
-                    muezzinName = muezzinName,
-                    isPreview = isPreview,
-                    settings = visualSettings,
+                    hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                )
+            }
+            val rawVfxState = rememberRoyalVfxRuntimeState(atmosphere = baseAtmosphere)
+            val popupVfxState = if (visualSettings.batterySaverStaticDefault) {
+                rawVfxState.copy(settings = rawVfxState.settings.copy(level = RoyalVfxLevel.OFF))
+            } else {
+                rawVfxState
+            }
+            CompositionLocalProvider(LocalRoyalVfxState provides popupVfxState) {
+                RafiqAlMuslimTheme(darkTheme = true) {
+                    AdhanPopupScreen(
+                        prayerName = prayerName,
+                        prayerTime = prayerTime,
+                        muezzinName = muezzinName,
+                        isPreview = isPreview,
+                        settings = visualSettings,
                     onStopAndDismiss = {
                         if (!isPreview) {
                             stopServiceAdhan()
@@ -129,6 +153,7 @@ class AdhanPopupActivity : ComponentActivity() {
                         finish()
                     }
                 )
+            }
             }
         }
     }
@@ -235,11 +260,18 @@ private fun AdhanPopupScreen(
                 )
         )
 
-        RoyalGeometricPatternOverlay(
+        RoyalMovingArabesqueOverlay(
             modifier = Modifier.fillMaxSize(),
             color = ChampagneGold,
             alpha = 0.055f,
             cellSizeDp = 64.dp
+        )
+        RoyalGoldenLightRays(
+            modifier = Modifier.fillMaxSize(),
+            intensity = 1.15f
+        )
+        RoyalGoldenDustParticles(
+            modifier = Modifier.fillMaxSize()
         )
 
         Column(
@@ -283,30 +315,36 @@ private fun AdhanPopupScreen(
             }
 
             // Center Prayer Callout
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(vertical = 12.dp)
-            ) {
-                Text(
-                    text = "اللهُ أَكْبَرُ • اللهُ أَكْبَرُ",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = AmiriFontFamily,
-                        fontSize = 24.sp
-                    ),
-                    color = ChampagneGold.copy(alpha = 0.95f),
-                    textAlign = TextAlign.Center
+            Box(contentAlignment = Alignment.Center) {
+                RoyalCrescentGlow(
+                    modifier = Modifier.size(280.dp),
+                    glowColor = ChampagneGold,
+                    maxAlpha = 0.22f
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "أذان $prayerName",
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontFamily = AmiriFontFamily,
-                        fontSize = 44.sp,
-                        lineHeight = 56.sp
-                    ),
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "اللهُ أَكْبَرُ • اللهُ أَكْبَرُ",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 24.sp
+                        ),
+                        color = ChampagneGold.copy(alpha = 0.95f),
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "أذان $prayerName",
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 44.sp,
+                            lineHeight = 56.sp
+                        ),
+                        color = Color.White,
+                        textAlign = TextAlign.Center
+                    )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = prayerTime.ifBlank { currentClockText },
@@ -352,6 +390,7 @@ private fun AdhanPopupScreen(
                         )
                     }
                 }
+            }
             }
 
             // Bottom Actions: Stop / Dismiss & Snooze

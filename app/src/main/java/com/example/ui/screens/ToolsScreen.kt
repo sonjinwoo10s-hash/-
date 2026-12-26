@@ -649,6 +649,150 @@ fun ToolsScreen(
             }
         }
 
+        // 0G. Royal Islamic VFX Quality & Atmosphere Settings Card
+        item(key = "royal_vfx_settings") {
+            val vfxRuntime = com.example.ui.vfx.LocalRoyalVfxState.current
+            val vfxSettings = vfxRuntime.settings
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_royal_vfx_card"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, islamic.goldBorder.copy(alpha = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "المؤثرات البصرية والضوئية",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = vfxRuntime.atmosphere.arabicLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = islamic.goldText
+                            )
+                        }
+                        com.example.ui.components.RoyalBadgePill(
+                            text = vfxSettings.level.arabicLabel,
+                            containerColor = islamic.goldSoft,
+                            contentColor = islamic.goldText,
+                            borderColor = islamic.goldBorder
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.example.ui.vfx.RoyalVfxLevel.entries.forEach { level ->
+                            val selected = vfxSettings.level == level
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else islamic.cardAlt,
+                                border = BorderStroke(
+                                    width = if (selected) 1.2.dp else 0.8.dp,
+                                    color = if (selected) com.example.ui.theme.AntiqueGold else islamic.border
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("vfx_level_${level.name.lowercase()}")
+                                    .clickable {
+                                        performKeyTapHaptic(view)
+                                        com.example.ui.vfx.RoyalVfxStore.setLevel(context, level)
+                                        onShowToast("تم ضبط المؤثرات البصرية على وضع: ${level.arabicLabel}")
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = level.arabicLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = vfxSettings.level.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = islamic.textMuted
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "الأشعة والذرات الضوئية الزخرفية",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "تتوقف تلقائياً عند تصغير التطبيق للحفاظ على البطارية",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                        Switch(
+                            checked = vfxSettings.decorativeAnimationsEnabled,
+                            onCheckedChange = { enabled ->
+                                com.example.ui.vfx.RoyalVfxStore.setDecorativeAnimationsEnabled(context, enabled)
+                            },
+                            enabled = vfxSettings.level != com.example.ui.vfx.RoyalVfxLevel.OFF,
+                            modifier = Modifier.testTag("vfx_decorative_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "إضاءة أجواء مواقيت الصلاة",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "تدرج لطيف للفجر والظهر والعصر والمغرب والعشاء",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                        Switch(
+                            checked = vfxSettings.prayerAtmosphereEnabled,
+                            onCheckedChange = { enabled ->
+                                com.example.ui.vfx.RoyalVfxStore.setPrayerAtmosphereEnabled(context, enabled)
+                            },
+                            enabled = vfxSettings.level != com.example.ui.vfx.RoyalVfxLevel.OFF,
+                            modifier = Modifier.testTag("vfx_atmosphere_switch")
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. Qibla Compass Card
         item(key = "qibla_card") {
             Card(

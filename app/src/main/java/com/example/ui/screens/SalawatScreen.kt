@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +74,8 @@ import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.RoyalDarkGreen
+import com.example.ui.vfx.RoyalCelebrationBurst
+import com.example.ui.vfx.royal3dPressTilt
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,6 +91,8 @@ fun SalawatScreen(
     val islamic = LocalIslamicColors.current
     var settings by remember { mutableStateOf(SalawatStore.load(context)) }
     var history by remember { mutableStateOf(SalawatStore.loadHistory(context)) }
+    var tasbeehBurstKey by remember { mutableIntStateOf(0) }
+    val tasbeehInteraction = remember { MutableInteractionSource() }
     val activePhrase = remember(settings.selectedPhraseId) {
         VerifiedSalawatLibrary.byId(settings.selectedPhraseId)
     }
@@ -192,29 +198,40 @@ fun SalawatScreen(
                                 textAlign = TextAlign.Center,
                                 maxLines = 3
                             )
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = AntiqueGold,
-                                shadowElevation = 6.dp,
-                                modifier = Modifier
-                                    .testTag("salawat_tasbeeh_button")
-                                    .clickable {
-                                        performKeyTapHaptic(view)
-                                        settings = SalawatStore.incrementUserCounter(context, 1)
-                                    }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(contentAlignment = Alignment.Center) {
+                                RoyalCelebrationBurst(
+                                    triggerKey = tasbeehBurstKey,
+                                    modifier = Modifier.size(168.dp)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = AntiqueGold,
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier
+                                        .testTag("salawat_tasbeeh_button")
+                                        .royal3dPressTilt(interactionSource = tasbeehInteraction)
+                                        .clickable(
+                                            interactionSource = tasbeehInteraction,
+                                            indication = androidx.compose.material3.ripple(color = ChampagneGold.copy(alpha = 0.55f))
+                                        ) {
+                                            performKeyTapHaptic(view)
+                                            settings = SalawatStore.incrementUserCounter(context, 1)
+                                            tasbeehBurstKey++
+                                        }
                                 ) {
-                                    Icon(Icons.Default.Favorite, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = "صلِّ على النبي ﷺ  (${settings.userCounter})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = ObsidianBlack
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Favorite, contentDescription = null, tint = ObsidianBlack, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            text = "صلِّ على النبي ﷺ  (${settings.userCounter})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = ObsidianBlack
+                                        )
+                                    }
                                 }
                             }
                         }

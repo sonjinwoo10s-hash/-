@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +56,11 @@ import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.RoyalDarkGreen
 import com.example.ui.theme.TajawalFontFamily
+import com.example.ui.vfx.LocalRoyalVfxState
+import com.example.ui.vfx.RoyalBannerVfxOverlay
+import com.example.ui.vfx.RoyalMovingArabesqueOverlay
+import com.example.ui.vfx.royal3dPressTilt
+import com.example.ui.vfx.royalGoldSweep
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -128,14 +135,23 @@ fun RoyalGoldFrameCard(
     borderAlpha: Float = 0.36f,
     elevation: Dp = 3.dp,
     showPatternOverlay: Boolean = false,
+    enablePress3d: Boolean = true,
+    enableGoldSweep: Boolean = false,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val islamic = LocalIslamicColors.current
     val shape = RoundedCornerShape(cornerRadius)
+    val interactionSource = remember { MutableInteractionSource() }
     val baseModifier = if (onClick != null) {
-        modifier.clickable(onClick = onClick)
+        modifier
+            .royal3dPressTilt(interactionSource = interactionSource, enabled = enablePress3d)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(color = ChampagneGold.copy(alpha = 0.32f)),
+                onClick = onClick
+            )
     } else {
         modifier
     }
@@ -151,7 +167,26 @@ fun RoyalGoldFrameCard(
             brush = royalGoldBrush(alpha = if (islamic.isDark) borderAlpha else borderAlpha * 0.85f)
         )
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .royalGoldSweep(enabled = enableGoldSweep, alpha = 0.08f, durationMillis = 7200)
+        ) {
+            // Subtle embossed top inner rim light for 3D depth
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                ChampagneGold.copy(alpha = if (islamic.isDark) 0.22f else 0.14f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
             if (showPatternOverlay) {
                 RoyalGeometricPatternOverlay(
                     modifier = Modifier.matchParentSize(),
@@ -207,6 +242,7 @@ fun RoyalHeroBanner(
     height: Dp = 176.dp,
     cornerRadius: Dp = 26.dp,
     scrimAlpha: Float = 0.72f,
+    enableVfx: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -215,10 +251,14 @@ fun RoyalHeroBanner(
             .fillMaxWidth()
             .height(height),
         shape = shape,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.2.dp, royalGoldBrush(alpha = 0.58f))
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.2.dp, royalGoldBrush(alpha = 0.62f))
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .royalGoldSweep(enabled = enableVfx, alpha = 0.11f, durationMillis = 6600)
+        ) {
             RoyalHeroImage(
                 drawableRes = drawableRes,
                 contentDescription = contentDescription,
@@ -230,19 +270,33 @@ fun RoyalHeroBanner(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                ObsidianBlack.copy(alpha = 0.30f),
+                                ObsidianBlack.copy(alpha = 0.28f),
                                 RoyalDarkGreen.copy(alpha = scrimAlpha * 0.78f),
                                 ObsidianBlack.copy(alpha = scrimAlpha.coerceAtMost(0.92f))
                             )
                         )
                     )
             )
-            RoyalGeometricPatternOverlay(
-                modifier = Modifier.fillMaxSize(),
-                color = ChampagneGold,
-                alpha = 0.055f,
-                cellSizeDp = 50.dp
-            )
+            if (enableVfx) {
+                RoyalMovingArabesqueOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    color = ChampagneGold,
+                    alpha = 0.055f,
+                    cellSizeDp = 50.dp
+                )
+                RoyalBannerVfxOverlay(
+                    showDust = true,
+                    showRays = true,
+                    rayIntensity = 0.9f
+                )
+            } else {
+                RoyalGeometricPatternOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    color = ChampagneGold,
+                    alpha = 0.055f,
+                    cellSizeDp = 50.dp
+                )
+            }
             content()
         }
     }
@@ -260,6 +314,7 @@ fun RoyalProgressRing(
     trackColor: Color = AntiqueGold.copy(alpha = 0.16f),
     centerContent: @Composable BoxScope.() -> Unit
 ) {
+    val vfx = LocalRoyalVfxState.current
     val clamped = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
@@ -273,6 +328,23 @@ fun RoyalProgressRing(
             val strokePx = strokeWidth.toPx()
             val inset = strokePx / 2f
             val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+
+            // Soft golden ambient halo behind active ring
+            if (clamped > 0f && vfx.enableAtmosphere) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            AntiqueGold.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = this.size.minDimension * 0.56f
+                    ),
+                    radius = this.size.minDimension * 0.56f,
+                    center = center
+                )
+            }
+
             drawArc(
                 color = trackColor,
                 startAngle = -90f,
@@ -283,6 +355,7 @@ fun RoyalProgressRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
             if (clamped > 0f) {
+                val sweep = 360f * clamped
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
@@ -293,12 +366,30 @@ fun RoyalProgressRing(
                         )
                     ),
                     startAngle = -90f,
-                    sweepAngle = 360f * clamped,
+                    sweepAngle = sweep,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
+
+                // Luminous specular highlight dot on the active tip
+                if (vfx.enablePressEffects) {
+                    val tipAngleRad = ((-90f + sweep) * PI / 180.0)
+                    val ringRadius = (this.size.minDimension - strokePx) / 2f
+                    val tipX = center.x + (cos(tipAngleRad) * ringRadius).toFloat()
+                    val tipY = center.y + (sin(tipAngleRad) * ringRadius).toFloat()
+                    drawCircle(
+                        color = ChampagneGold.copy(alpha = 0.42f),
+                        radius = strokePx * 0.9f,
+                        center = Offset(tipX, tipY)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.85f),
+                        radius = strokePx * 0.28f,
+                        center = Offset(tipX, tipY)
+                    )
+                }
             }
         }
         centerContent()
@@ -312,7 +403,8 @@ fun RoyalBadgePill(
     icon: ImageVector? = null,
     containerColor: Color = AntiqueGold.copy(alpha = 0.18f),
     contentColor: Color = ChampagneGold,
-    borderColor: Color = AntiqueGold.copy(alpha = 0.45f)
+    borderColor: Color = AntiqueGold.copy(alpha = 0.45f),
+    enableSheen: Boolean = false
 ) {
     Surface(
         modifier = modifier,
@@ -321,7 +413,9 @@ fun RoyalBadgePill(
         border = BorderStroke(0.8.dp, borderColor)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier
+                .royalGoldSweep(enabled = enableSheen, alpha = 0.18f, durationMillis = 5400)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
