@@ -241,6 +241,18 @@ fun RafiqApp(viewModel: RafiqViewModel) {
         }
     }
 
+    var fullQuranPlayerOpen by remember { mutableStateOf(false) }
+    var salawatScreenOpen by remember { mutableStateOf(false) }
+    var khatmaScreenOpen by remember { mutableStateOf(false) }
+    var adhanVisualSettingsOpen by remember { mutableStateOf(false) }
+    val salawatTrigger by com.example.MainActivity.openSalawatTrigger.collectAsStateWithLifecycle()
+    LaunchedEffect(salawatTrigger) {
+        if (salawatTrigger) {
+            salawatScreenOpen = true
+            com.example.MainActivity.consumeSalawatTrigger()
+        }
+    }
+
     val isFullScreenQuran = (selectedTab == RafiqTab.QURAN && quranState.isMushafOpen) ||
         (selectedTab == RafiqTab.LIBRARY && (libraryState.readerSession != null || coursesState.activeWebCourse != null))
 
@@ -258,7 +270,11 @@ fun RafiqApp(viewModel: RafiqViewModel) {
         !globalLocationModalOpen &&
         !prayerTrackerOpen &&
         !fajrAlarmRinging &&
-        !aboutCopyrightOpen
+        !aboutCopyrightOpen &&
+        !fullQuranPlayerOpen &&
+        !salawatScreenOpen &&
+        !khatmaScreenOpen &&
+        !adhanVisualSettingsOpen
     ) {
         BackHandler { viewModel.selectTab(RafiqTab.HOME) }
     }
@@ -316,7 +332,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                         onDismiss = viewModel::dismissMiniPlayer,
                                         isCurrentSurahDownloaded = isMiniPlayerDownloaded,
                                         isCurrentSurahDownloading = isMiniPlayerDownloading,
-                                        downloadProgress = miniPlayerDownloadProgress
+                                        downloadProgress = miniPlayerDownloadProgress,
+                                        onExpand = { fullQuranPlayerOpen = true }
                                     )
                                 }
                                 NavigationBar(
@@ -375,7 +392,8 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     modifier = Modifier.widthIn(max = 620.dp),
                                     isCurrentSurahDownloaded = isMiniPlayerDownloaded,
                                     isCurrentSurahDownloading = isMiniPlayerDownloading,
-                                    downloadProgress = miniPlayerDownloadProgress
+                                    downloadProgress = miniPlayerDownloadProgress,
+                                    onExpand = { fullQuranPlayerOpen = true }
                                 )
                             }
                         }
@@ -628,6 +646,9 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                                     onOpenPrayerTracker = viewModel::openPrayerTracker,
                                     coursesCount = coursesState.courses.size,
                                     onOpenCourses = viewModel::openCoursesSection,
+                                    onOpenKhatma = { khatmaScreenOpen = true },
+                                    onOpenSalawat = { salawatScreenOpen = true },
+                                    onOpenAdhanVisualSettings = { adhanVisualSettingsOpen = true },
                                     onExportPrayerBackupJson = viewModel::exportPrayerBackupJson,
                                     onImportPrayerBackupJson = viewModel::importPrayerBackupJson,
                                     onGpsLocation = viewModel::onGpsLocationDetected,
@@ -820,6 +841,62 @@ fun RafiqApp(viewModel: RafiqViewModel) {
                 )
             }
 
+            // Quranify-style Full-Screen Quran Player Sheet
+            val fullPlayerAudioKey = audioState.loadedSurahNumber?.let {
+                PersistentOfflineStorage.surahAudioKey(audioState.selectedReciter.id, it)
+            }
+            com.example.ui.components.QuranFullPlayerSheet(
+                visible = fullQuranPlayerOpen,
+                audioState = audioState,
+                onDismiss = { fullQuranPlayerOpen = false },
+                onTogglePlay = viewModel::toggleMiniPlayerPlayPause,
+                onPreviousSurah = viewModel::playPreviousSurah,
+                onNextSurah = viewModel::playNextSurah,
+                onSeekByMs = { delta -> com.example.service.QuranMediaEngine.surahPlayer.seekByMs(delta) },
+                onSeekFraction = viewModel::seekAudio,
+                onSelectPlaybackSpeed = viewModel::setQuranPlaybackSpeed,
+                onCycleRepeatMode = { com.example.service.QuranMediaEngine.surahPlayer.cycleRepeatMode() },
+                onSetSleepTimerMinutes = { mins -> com.example.service.QuranMediaEngine.surahPlayer.setSleepTimerMinutes(mins) },
+                onDownloadMp3 = viewModel::downloadCurrentSurahMp3,
+                onOpenReciterLibrary = {
+                    fullQuranPlayerOpen = false
+                    viewModel.openReciterLibrary()
+                },
+                isCurrentSurahDownloaded = fullPlayerAudioKey != null && quranState.downloadedSurahAudioKeys.contains(fullPlayerAudioKey),
+                isCurrentSurahDownloading = fullPlayerAudioKey != null && quranState.downloadingSurahAudioKeys.contains(fullPlayerAudioKey),
+                downloadProgress = fullPlayerAudioKey?.let { quranState.downloadingSurahAudioProgress[it] }
+            )
+
+            // Smart Salawat Reminders Screen
+            if (salawatScreenOpen) {
+                com.example.ui.screens.SalawatScreen(
+                    onClose = { salawatScreenOpen = false },
+                    onShowToast = viewModel::emitToast
+                )
+            }
+
+            // Complete Quran Khatma Planner Screen
+            if (khatmaScreenOpen) {
+                com.example.ui.screens.KhatmaScreen(
+                    onClose = { khatmaScreenOpen = false },
+                    onOpenMushafPage = { page ->
+                        khatmaScreenOpen = false
+                        viewModel.selectTab(RafiqTab.QURAN)
+                        viewModel.openMushafAtPage(page)
+                    },
+                    onShowToast = viewModel::emitToast
+                )
+            }
+
+            // Adhan Popup & Video Background Settings Modal
+            if (adhanVisualSettingsOpen) {
+                com.example.ui.screens.AdhanVisualSettingsModal(
+                    activeMuezzinName = activeDefaultMuezzin.name,
+                    onClose = { adhanVisualSettingsOpen = false },
+                    onSaved = { viewModel.emitToast("تم حفظ إعدادات شاشة الأذان ✓") }
+                )
+            }
+
             // Global Snackbar overlay placed above full-screen modals so feedback is always visible
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -935,12 +1012,27 @@ private fun RafiqTopBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.horizontalGradient(listOf(DeepGreen, EmeraldGreen)))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(
+                        com.example.ui.theme.ObsidianBlack,
+                        com.example.ui.theme.RoyalDarkGreen,
+                        EmeraldGreen
+                    )
+                )
+            )
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        com.example.ui.components.RoyalGeometricPatternOverlay(
+            modifier = Modifier.matchParentSize(),
+            color = com.example.ui.theme.ChampagneGold,
+            alpha = 0.05f,
+            cellSizeDp = 48.dp
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

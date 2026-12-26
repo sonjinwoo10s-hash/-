@@ -96,6 +96,7 @@ import com.example.ui.theme.LocalIslamicColors
 import com.example.ui.theme.SoftGold
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 @Composable
 fun MuezzinLibraryModal(
@@ -138,6 +139,7 @@ fun MuezzinLibraryModal(
     var selectedRegion by remember { mutableStateOf(MuezzinRegion.ALL) }
     var selectedTargetPrayerKey by remember { mutableStateOf("Fajr") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showDiscoveryDialog by remember { mutableStateOf(false) }
     var editingAudioMuezzin by remember { mutableStateOf<MuezzinItem?>(null) }
 
     // 300ms debounce so search stays smooth on low-end devices
@@ -247,23 +249,39 @@ fun MuezzinLibraryModal(
                         }
                     }
 
-                    Button(
-                        onClick = { showAddDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SoftGold,
-                            contentColor = Color(0xFF1A1405)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("open_add_custom_muezzin_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "أضف مؤذنك",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { showDiscoveryDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF6DC97).copy(alpha = 0.6f)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("open_muezzin_discovery_button")
+                        ) {
+                            Text(
+                                text = "طلب مؤذن",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF6DC97)
+                            )
+                        }
+                        Button(
+                            onClick = { showAddDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SoftGold,
+                                contentColor = Color(0xFF1A1405)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("open_add_custom_muezzin_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "أضف مؤذنك",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -883,6 +901,166 @@ fun MuezzinLibraryModal(
             onAddFromFile = { name, uri, isFajr ->
                 onAddCustomFromFile(name, uri, isFajr)
                 showAddDialog = false
+            }
+        )
+    }
+
+    if (showDiscoveryDialog) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var reqName by remember { mutableStateOf(searchQuery) }
+        var reqRegion by remember { mutableStateOf("") }
+        var reqNotes by remember { mutableStateOf("") }
+        var isDiscovering by remember { mutableStateOf(false) }
+        var aiStatusMessage by remember { mutableStateOf<String?>(null) }
+        var reqResultMessage by remember { mutableStateOf<String?>(null) }
+        var discoveredCandidates by remember {
+            mutableStateOf<List<com.example.data.model.MuezzinCandidateMetadata>>(emptyList())
+        }
+        var savedRequests by remember {
+            mutableStateOf(com.example.data.repository.MuezzinDiscoveryRepository.loadRequests(ctx))
+        }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!isDiscovering) showDiscoveryDialog = false },
+            title = {
+                Text(
+                    text = "البحث الذكي وطلب مؤذن",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "يُطابق الاسم في المكتبة أولاً، ثم يستخدم XKiro API (إن كان مُعدّاً) لتوحيد التهجئة والبحث في المصادر العامة المرخّصة. تُرسل النتائج غير المؤكدة لقائمة المراجعة ولا تُنشر تلقائياً.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = islamic.textMuted
+                    )
+                    OutlinedTextField(
+                        value = reqName,
+                        onValueChange = { reqName = it },
+                        label = { Text("اسم المؤذن") },
+                        singleLine = true,
+                        enabled = !isDiscovering,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = reqRegion,
+                        onValueChange = { reqRegion = it },
+                        label = { Text("البلد أو المسجد (اختياري)") },
+                        singleLine = true,
+                        enabled = !isDiscovering,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = reqNotes,
+                        onValueChange = { reqNotes = it },
+                        label = { Text("ملاحظات إضافية (اختياري)") },
+                        singleLine = true,
+                        enabled = !isDiscovering,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (isDiscovering) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text("جاري التحليل والبحث في المصادر المسموحة...", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (!aiStatusMessage.isNullOrBlank()) {
+                        Text(
+                            text = aiStatusMessage!!,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = islamic.goldText
+                        )
+                    }
+                    if (!reqResultMessage.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = islamic.emeraldSoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = reqResultMessage!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                    if (discoveredCandidates.isNotEmpty()) {
+                        Text(
+                            text = "نتائج محتملة (للمراجعة والتحقق من الحقوق):",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        discoveredCandidates.take(3).forEach { cand ->
+                            Text(
+                                text = "• ${cand.title} (${cand.sourceDomain}) — ${if (cand.isLicenseVerified) "رخصة عامة واضحة" else "تحتاج تحقق ترخيص"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                    if (savedRequests.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "آخر الطلبات (${savedRequests.size}):",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        savedRequests.take(3).forEach { req ->
+                            Text(
+                                text = "• ${req.muezzinName} — ${req.status.arabicLabel}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDiscovering,
+                    onClick = {
+                        if (reqName.trim().length < 2) {
+                            reqResultMessage = "يرجى كتابة اسم المؤذن أولاً."
+                        } else {
+                            isDiscovering = true
+                            aiStatusMessage = null
+                            reqResultMessage = null
+                            discoveredCandidates = emptyList()
+                            scope.launch {
+                                val outcome = com.example.data.repository.MuezzinDiscoveryRepository
+                                    .discoverMuezzinWithAi(
+                                        context = ctx,
+                                        rawName = reqName,
+                                        regionOrMosque = reqRegion,
+                                        notes = reqNotes,
+                                        currentCatalog = allMuezzins
+                                    )
+                                aiStatusMessage = outcome.aiStatusMessageArabic.takeIf { it.isNotBlank() }
+                                reqResultMessage = outcome.userMessageArabic
+                                discoveredCandidates = outcome.request.candidatesFound
+                                savedRequests = com.example.data.repository.MuezzinDiscoveryRepository.loadRequests(ctx)
+                                isDiscovering = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("بحث وإرسال الطلب", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = !isDiscovering,
+                    onClick = { showDiscoveryDialog = false }
+                ) {
+                    Text("إغلاق")
+                }
             }
         )
     }

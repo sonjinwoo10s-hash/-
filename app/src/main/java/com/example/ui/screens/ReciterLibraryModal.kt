@@ -102,20 +102,22 @@ fun ReciterLibraryModal(
         debouncedQuery = searchQuery
     }
 
-    val riwayahFilters = listOf("الكل", "حفص", "ورش", "مرتل", "مجود")
+    val riwayahFilters = listOf("الكل", "حفص", "ورش", "قالون", "الدوري", "مرتل", "مجود")
 
     val normalizedQuery = remember(debouncedQuery) {
         OfflineIslamicData.normalizeArabic(debouncedQuery)
     }
 
     val displayedApiReciters = remember(apiReciters, featuredReciters, normalizedQuery, selectedRiwayahFilter) {
-        val source = if (apiReciters.isNotEmpty()) apiReciters else featuredReciters
+        val rawSource = if (apiReciters.isNotEmpty()) apiReciters else featuredReciters
+        val source = com.example.data.repository.ReciterRepository.deduplicateReciters(rawSource)
         source.filter { reciter ->
             val matchQuery = normalizedQuery.isEmpty() ||
                 OfflineIslamicData.normalizeArabic(reciter.arabicName).contains(normalizedQuery) ||
                 OfflineIslamicData.normalizeArabic(reciter.riwayahName).contains(normalizedQuery)
             val matchRiwayah = selectedRiwayahFilter == "الكل" ||
                 reciter.riwayahName.contains(selectedRiwayahFilter) ||
+                reciter.arabicName.contains(selectedRiwayahFilter) ||
                 reciter.moshafList.any { it.name.contains(selectedRiwayahFilter) }
             matchQuery && matchRiwayah
         }

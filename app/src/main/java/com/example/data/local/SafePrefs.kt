@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.preferences.core.Preferences
 import org.json.JSONArray
@@ -20,6 +21,9 @@ import java.util.Locale
  *    touching any other keys.
  */
 object SafePrefs {
+
+    fun getSharedPreferences(context: Context, name: String): SharedPreferences =
+        context.applicationContext.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     fun getString(prefs: SharedPreferences, key: String, default: String? = null): String? {
         return try {

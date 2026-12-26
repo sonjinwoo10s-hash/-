@@ -248,24 +248,37 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
         preparedKey = null
 
         val folder = EveryAyahMapper.resolveFolderForReciter(reciter)
-        val fallbackUrl = EveryAyahMapper.buildAlafasyGlobalFallbackUrl(
-            globalAyahNumber = ayah.globalNumber,
-            surahNumber = surahNumber,
-            ayahNumber = ayah.numberInSurah
-        )
-        val candidateUrls = buildList {
-            if (folder != null) {
-                add(EveryAyahMapper.buildEveryAyahUrl(folder, surahNumber, ayah.numberInSurah))
+        val isAlafasy = reciter.id == "featured_alafasy" ||
+            OfflineIslamicData.normalizeArabic(reciter.arabicName).contains("العفاسي")
+        if (folder == null) {
+            _state.update {
+                it.copy(
+                    surahNumber = surahNumber,
+                    ayahNumber = ayah.numberInSurah,
+                    pageNumber = pageNumber,
+                    globalAyahNumber = ayah.globalNumber,
+                    activeWordIndex = null,
+                    isPlaying = false,
+                    isBuffering = false,
+                    activeReciterName = reciter.arabicName,
+                    fallbackNote = null,
+                    errorMessage = "تلاوة الآية المنفردة غير متاحة حالياً بصوت ${reciter.arabicName} — يمكنك تشغيل السورة الكاملة بصوته"
+                )
             }
-            add(fallbackUrl)
-            add(EveryAyahMapper.buildEveryAyahUrl("Alafasy_128kbps", surahNumber, ayah.numberInSurah))
-        }.distinct()
-
-        val initialFallbackNote = if (folder == null) {
-            "القارئ المختار متاح لتلاوة السور الكاملة؛ يتم تشغيل تلاوة الآية بصوت الشيخ مشاري العفاسي"
-        } else {
-            null
+            return
         }
+        val candidateUrls = buildList {
+            add(EveryAyahMapper.buildEveryAyahUrl(folder, surahNumber, ayah.numberInSurah))
+            if (isAlafasy) {
+                add(
+                    EveryAyahMapper.buildAlafasyGlobalFallbackUrl(
+                        globalAyahNumber = ayah.globalNumber,
+                        surahNumber = surahNumber,
+                        ayahNumber = ayah.numberInSurah
+                    )
+                )
+            }
+        }.distinct()
 
         val targetKey = "${reciter.id}|$surahNumber|${ayah.numberInSurah}"
         currentAyahWordCount = TajweedEngine.countWords(ayah.text).coerceAtLeast(1)
@@ -281,8 +294,8 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
                 isBuffering = true,
                 currentRepeatIndex = 1,
                 continueReading = continueReading ?: it.continueReading,
-                activeReciterName = if (folder != null) reciter.arabicName else "مشاري راشد العفاسي (بديل)",
-                fallbackNote = initialFallbackNote,
+                activeReciterName = reciter.arabicName,
+                fallbackNote = null,
                 errorMessage = null
             )
         }
@@ -293,7 +306,7 @@ class AyahAudioPlayer(private val scope: CoroutineScope) {
             targetKey = targetKey,
             urls = candidateUrls,
             index = 0,
-            hadDirectFolder = folder != null,
+            hadDirectFolder = true,
             token = token
         )
     }

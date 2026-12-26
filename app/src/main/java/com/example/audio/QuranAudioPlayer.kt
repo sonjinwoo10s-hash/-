@@ -32,12 +32,27 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 
+enum class QuranRepeatMode(val arabicLabel: String) {
+    OFF("إيقاف التكرار"),
+    ONE("تكرار السورة"),
+    ALL("تكرار المصحف");
+
+    fun next(): QuranRepeatMode = when (this) {
+        OFF -> ONE
+        ONE -> ALL
+        ALL -> OFF
+    }
+}
+
 data class AudioPlayerState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val currentPositionMs: Int = 0,
     val durationMs: Int = 0,
     val playbackSpeed: Float = 1.0f,
+    val repeatMode: QuranRepeatMode = QuranRepeatMode.OFF,
+    val sleepTimerMinutes: Int? = null,
+    val sleepTimerRemainingSeconds: Int = 0,
     val selectedReciter: ReciterOption = OfflineIslamicData.reciters.first(),
     val loadedSurahNumber: Int? = null,
     val loadedSurahName: String = "",
@@ -109,6 +124,7 @@ class QuranAudioPlayer(private val scope: CoroutineScope) {
     private var progressJob: Job? = null
     private var timeoutJob: Job? = null
     private var prepareFlowJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var activeTimingMap: SurahTimingMap? = null
     private var preparedSurahKey: String? = null
     private var sessionToken: Long = 0L
@@ -354,6 +370,46 @@ class QuranAudioPlayer(private val scope: CoroutineScope) {
     fun setVolume(volume: Float) {
         val clamped = volume.coerceIn(0f, 1f)
         runCatching { mediaPlayer?.setVolume(clamped, clamped) }
+    }
+
+    fun cycleRepeatMode() {
+        _state.update { it.copy(repeatMode = it.repeatMode.next()) }
+    }
+
+    fun setRepeatMode(mode: QuranRepeatMode) {
+        _state.update { it.copy(repeatMode = mode) }
+    }
+
+    fun setSleepTimerMinutes(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _state.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = 0) }
+            return
+        }
+        val totalSeconds = minutes * 60
+        _state.update { it.copy(sleepTimerMinutes = minutes, sleepTimerRemainingSeconds = totalSeconds) }
+        sleepTimerJob = scope.launch(Dispatchers.Main) {
+            var remaining = totalSeconds
+            while (isActive && remaining > 0) {
+                delay(1000L)
+                remaining--
+                _state.update { it.copy(sleepTimerRemainingSeconds = remaining) }
+            }
+            if (isActive && remaining <= 0) {
+                pauseIfPlaying()
+                _state.update { it.copy(sleepTimerMinutes = null, sleepTimerRemainingSeconds = 0) }
+                _userNotices.tryEmit("تم إيقاف التلاوة مؤقتاً بعد انتهاء مؤقت النوم")
+            }
+        }
+    }
+
+    fun seekByMs(deltaMs: Int) {
+        val duration = _state.value.durationMs
+        if (duration <= 0) return
+        val currentMs = _state.value.currentPositionMs
+        val targetMs = (currentMs + deltaMs).coerceIn(0, duration)
+        seekToFraction((targetMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f))
     }
 
     private fun applySpeedToPlayer(player: MediaPlayer, speed: Float) {
@@ -1139,6 +1195,17 @@ class QuranAudioPlayer(private val scope: CoroutineScope) {
                         // Fall through to clean completion reset
                     }
                     clearSingleAyahBounds()
+                    val repeatMode = _state.value.repeatMode
+                    if (repeatMode == QuranRepeatMode.ONE) {
+                        seekPrecise(player, 0)
+                        runCatching {
+                            player.start()
+                            applySpeedToPlayer(player, _state.value.playbackSpeed)
+                        }
+                        _state.update { it.copy(currentPositionMs = 0, isPlaying = true, isBuffering = false) }
+                        startProgressTicker()
+                        return@setOnCompletionListener
+                    }
                     updateHighlightFlows(null, null, null)
                     _state.update {
                         it.copy(
@@ -1154,7 +1221,13 @@ class QuranAudioPlayer(private val scope: CoroutineScope) {
                             syncedWordIndex = null
                         )
                     }
-                    onSurahCompleteCallback?.invoke(surahNumber)
+                    if (repeatMode == QuranRepeatMode.ALL) {
+                        val nextSurah = if (surahNumber < 114) surahNumber + 1 else 1
+                        val nextName = OfflineIslamicData.fallbackSurahs.find { it.number == nextSurah }?.name ?: "سورة رقم $nextSurah"
+                        playSurah(nextSurah, nextName, forceRestart = true, bypassDebounce = true)
+                    } else {
+                        onSurahCompleteCallback?.invoke(surahNumber)
+                    }
                 }
                 setOnErrorListener { _, _, _ ->
                     if (token != sessionToken) return@setOnErrorListener true

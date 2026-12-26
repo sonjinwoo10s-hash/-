@@ -16,8 +16,12 @@ android {
     applicationId = "com.aistudio.rafiqalmuslim.kzmpxr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 36
-    versionName = "1.36"
+    versionCode = 38
+    versionName = "1.38"
+
+    buildConfigField("String", "AI_BASE_URL", "\"https://api.xkiro.com/v1\"")
+    buildConfigField("String", "AI_MODEL", "\"qwen/qwen3.8-max:free\"")
+    buildConfigField("String", "AI_API_KEY", "\"\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -126,7 +130,7 @@ dependencies {
   // implementation(libs.androidx.navigation.compose)
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
-  // implementation(libs.coil.compose)
+  implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

@@ -148,8 +148,6 @@ data class ReciterOption(
                         .replace("{padded}", padded)
                 )
             }
-            // Verified CDN fallback
-            add("https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/$safeSurah.mp3")
         }.distinct()
     }
 }

@@ -56,10 +56,22 @@ import com.example.ui.viewmodel.RafiqViewModel
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        private val _openSalawatTrigger = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val openSalawatTrigger: kotlinx.coroutines.flow.StateFlow<Boolean> = _openSalawatTrigger
+
+        fun consumeSalawatTrigger() {
+            _openSalawatTrigger.value = false
+        }
+    }
+
     private val viewModel: RafiqViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(com.example.receiver.SalawatReceiver.EXTRA_OPEN_SALAWAT, false) == true) {
+            _openSalawatTrigger.value = true
+        }
 
         // Release-only anti-tamper & signature integrity block
         if (AppIntegrityGuard.isTampered) {
@@ -91,6 +103,13 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             RafiqApp(viewModel = viewModel)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(com.example.receiver.SalawatReceiver.EXTRA_OPEN_SALAWAT, false)) {
+            _openSalawatTrigger.value = true
         }
     }
 

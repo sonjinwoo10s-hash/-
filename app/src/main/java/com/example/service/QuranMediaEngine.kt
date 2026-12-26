@@ -207,6 +207,10 @@ object QuranMediaEngine {
         }
     }
 
+    fun seekByMsFromSystem(deltaMs: Int) {
+        surahPlayer.seekByMs(deltaMs)
+    }
+
     fun setDucking(duck: Boolean) {
         val vol = if (duck) 0.25f else 1.0f
         surahPlayer.setVolume(vol)

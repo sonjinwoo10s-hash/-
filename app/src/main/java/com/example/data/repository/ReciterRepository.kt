@@ -133,6 +133,26 @@ object ReciterRepository {
                 )
             }
         }
-        list
+        deduplicateReciters(list)
     }.getOrDefault(emptyList())
+
+    fun deduplicateReciters(reciters: List<ReciterOption>): List<ReciterOption> {
+        val seen = HashSet<String>(reciters.size)
+        val result = ArrayList<ReciterOption>(reciters.size)
+        for (item in reciters) {
+            val normName = com.example.data.local.OfflineIslamicData.normalizeArabic(
+                item.arabicName
+                    .replace("(مرتل)", "")
+                    .replace("(مجود)", "")
+            ).replace(Regex("\\s+"), " ").trim()
+            val normRiwayah = com.example.data.local.OfflineIslamicData.normalizeArabic(item.riwayahName)
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            val key = "$normName|$normRiwayah"
+            if (seen.add(key)) {
+                result.add(item)
+            }
+        }
+        return result
+    }
 }

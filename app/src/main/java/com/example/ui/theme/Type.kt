@@ -30,6 +30,16 @@ val ArefRuqaaFontFamily = FontFamily(
     Font(R.font.aref_ruqaa, FontWeight.Bold)
 )
 
+val TajawalFontFamily = FontFamily(
+    Font(R.font.tajawal, FontWeight.Normal),
+    Font(R.font.tajawal, FontWeight.Medium),
+    Font(R.font.tajawal, FontWeight.Bold)
+)
+
+val KfgqpcHafsFontFamily = FontFamily(
+    Font(R.font.kfgqpc_hafs_v18, FontWeight.Normal)
+)
+
 val AppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = CairoFontFamily,

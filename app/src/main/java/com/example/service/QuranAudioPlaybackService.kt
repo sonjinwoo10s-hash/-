@@ -36,6 +36,8 @@ class QuranAudioPlaybackService : Service() {
         const val ACTION_PLAY_PAUSE = "com.example.action.QURAN_PLAY_PAUSE"
         const val ACTION_NEXT = "com.example.action.QURAN_NEXT"
         const val ACTION_PREVIOUS = "com.example.action.QURAN_PREVIOUS"
+        const val ACTION_REWIND_10 = "com.example.action.QURAN_REWIND_10"
+        const val ACTION_FORWARD_10 = "com.example.action.QURAN_FORWARD_10"
         const val ACTION_STOP = "com.example.action.QURAN_STOP"
 
         const val CHANNEL_ID = "rafiq_quran_media_channel"
@@ -156,6 +158,12 @@ class QuranAudioPlaybackService : Service() {
                 pausedByTransientFocusLoss = false
                 QuranMediaEngine.skipPreviousFromNotification()
             }
+            ACTION_REWIND_10 -> {
+                QuranMediaEngine.seekByMsFromSystem(-10_000)
+            }
+            ACTION_FORWARD_10 -> {
+                QuranMediaEngine.seekByMsFromSystem(10_000)
+            }
         }
 
         val snapshot = QuranMediaEngine.currentNotificationState()
@@ -232,6 +240,14 @@ class QuranAudioPlaybackService : Service() {
                 override fun onSeekTo(pos: Long) {
                     QuranMediaEngine.seekToMsFromSystem(pos.toInt())
                 }
+
+                override fun onRewind() {
+                    QuranMediaEngine.seekByMsFromSystem(-10_000)
+                }
+
+                override fun onFastForward() {
+                    QuranMediaEngine.seekByMsFromSystem(10_000)
+                }
             })
             isActive = true
         }
@@ -258,6 +274,8 @@ class QuranAudioPlaybackService : Service() {
             PlaybackState.ACTION_STOP or
             PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_REWIND or
+            PlaybackState.ACTION_FAST_FORWARD or
             PlaybackState.ACTION_SEEK_TO
 
         val stateBuilder = PlaybackState.Builder()

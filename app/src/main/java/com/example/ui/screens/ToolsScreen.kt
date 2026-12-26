@@ -69,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -137,6 +138,9 @@ fun ToolsScreen(
     onOpenPrayerTracker: () -> Unit,
     coursesCount: Int,
     onOpenCourses: () -> Unit,
+    onOpenKhatma: () -> Unit = {},
+    onOpenSalawat: () -> Unit = {},
+    onOpenAdhanVisualSettings: () -> Unit = {},
     onExportPrayerBackupJson: () -> String,
     onImportPrayerBackupJson: (String) -> Unit,
     onOpenGlobalLocationSettings: () -> Unit,
@@ -198,22 +202,24 @@ fun ToolsScreen(
         }
     }
 
-    // Live hardware compass sensor lifecycle
+    // Automatic live hardware compass sensor lifecycle (auto-starts on screen open)
+    var qiblaSensorState by remember { mutableStateOf(com.example.sensor.QiblaSensorState()) }
     val compassSensor = remember(context) {
-        QiblaCompassSensor(context) { azimuth ->
-            onHeadingChanged(azimuth)
-        }
+        com.example.sensor.QiblaCompassSensor(
+            context = context,
+            onAzimuthChanged = { azimuth -> onHeadingChanged(azimuth) },
+            onStateChanged = { updated -> qiblaSensorState = updated }
+        )
     }
 
-    DisposableEffect(state.isSensorEnabled) {
-        if (state.isSensorEnabled) {
-            val started = compassSensor.start()
-            if (!started) {
-                onToggleCompassSensor(false)
-                onShowToast("مستشعر البوصلة غير متوفر على هذا الجهاز، يمكنك استخدام شريط المعايرة")
-            }
-        } else {
-            compassSensor.stop()
+    LaunchedEffect(globalLocation.lat, globalLocation.lng) {
+        compassSensor.updateLocation(globalLocation.lat, globalLocation.lng)
+    }
+
+    DisposableEffect(compassSensor) {
+        val started = compassSensor.start()
+        if (!started) {
+            onToggleCompassSensor(false)
         }
         onDispose { compassSensor.stop() }
     }
@@ -466,6 +472,183 @@ fun ToolsScreen(
             }
         }
 
+        // 0D. Smart Khatma Planner Card
+        item(key = "khatma_entry") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_khatma_card")
+                    .clickable(onClick = onOpenKhatma),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(islamic.emeraldSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = "ختمتي",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "ختمتي — متابعة ختم القرآن",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "خطط ٧/١٥/٣٠/٤٠/٦٠ يوماً أو مخصصة مرتبطة بمصحف المدينة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "فتح ختمتي",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // 0E. Smart Salawat & Audio Library Card
+        item(key = "salawat_entry") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_salawat_card")
+                    .clickable(onClick = onOpenSalawat),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, islamic.gold.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(islamic.goldSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Favorite,
+                                contentDescription = "مكتبة أصوات الصلاة على النبي ﷺ",
+                                tint = islamic.goldText
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "الصلاة على النبي ﷺ ومكتبة الأصوات",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "استيراد تسجيلاتك، التدوير الذكي، ساعات الهدوء والغفوة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "فتح مكتبة أصوات الصلاة على النبي ﷺ",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // 0F. Adhan Screen & Video Background Settings Card
+        item(key = "adhan_visual_entry") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tools_adhan_visual_card")
+                    .clickable(onClick = onOpenAdhanVisualSettings),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, islamic.border)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(islamic.emeraldSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "شاشة الأذان وخلفيات الفيديو",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "شاشة الأذان وخلفيات الفيديو",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "المعاينة، وضع توفير البطارية، والفيديو الاختياري",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = islamic.textMuted
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "فتح إعدادات شاشة الأذان",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         // 1. Qibla Compass Card
         item(key = "qibla_card") {
             Card(
@@ -538,13 +721,31 @@ fun ToolsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    val isAligned = com.example.sensor.QiblaMath.isAlignedToQibla(state.headingDeg, state.qiblaAngleDeg)
+                    if (qiblaSensorState.isHardwareAvailable && isAligned) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF14533D),
+                            border = BorderStroke(1.dp, com.example.ui.theme.ChampagneGold.copy(alpha = 0.7f)),
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        ) {
+                            Text(
+                                text = "✓ أنت متجه نحو القبلة الشريفة الآن",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = com.example.ui.theme.ChampagneGold
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         QiblaStatBox(
                             value = "${state.qiblaAngleDeg.roundToInt()}°",
-                            label = "زاوية القبلة من الشمال",
+                            label = "زاوية القبلة الحقيقية",
                             modifier = Modifier.weight(1f)
                         )
                         QiblaStatBox(
@@ -554,45 +755,55 @@ fun ToolsScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "معايرة اتجاه الهاتف",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = islamic.textMuted
-                        )
-                        Text(
-                            text = "اتجاه الجهاز: ${state.headingDeg.roundToInt()}°",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Slider(
-                        value = state.headingDeg,
-                        onValueChange = {
-                            if (state.isSensorEnabled) onToggleCompassSensor(false)
-                            onHeadingChanged(it)
+                    // Subtle live status bar (automatic, zero manual activation needed)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (qiblaSensorState.isInterferenceDetected || !qiblaSensorState.isHardwareAvailable) {
+                            islamic.goldSoft
+                        } else {
+                            islamic.emeraldSoft
                         },
-                        valueRange = 0f..360f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("compass_heading_slider")
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    MiniActionPill(
-                        icon = Icons.Default.Explore,
-                        label = if (state.isSensorEnabled) "إيقاف مستشعر البوصلة" else "تفعيل مستشعر البوصلة الحقيقي",
-                        highlighted = state.isSensorEnabled,
-                        onClick = { onToggleCompassSensor(!state.isSensorEnabled) }
-                    )
+                        border = BorderStroke(0.8.dp, islamic.goldBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (!qiblaSensorState.isHardwareAvailable) {
+                                        "مستشعر البوصلة غير متوفر على هذا الجهاز"
+                                    } else {
+                                        "بوصلة تلقائية • ${qiblaSensorState.sensorSource.arabicLabel}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (!qiblaSensorState.isHardwareAvailable) {
+                                        "زاوية القبلة المحسوبة من موقعك: ${state.qiblaAngleDeg.roundToInt()}° شرق الشمال الحقيقي"
+                                    } else {
+                                        "${qiblaSensorState.accuracyLabelArabic} • انحراف مغناطيسي ${"%.1f".format(qiblaSensorState.magneticDeclinationDeg)}°"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = islamic.textMuted
+                                )
+                            }
+                            if (qiblaSensorState.isHardwareAvailable) {
+                                Text(
+                                    text = "${state.headingDeg.roundToInt()}°",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1438,91 +1649,116 @@ private fun QiblaCompassDial(
     val borderColor = islamic.border
     val dialBg = islamic.cardAlt
     val mutedColor = islamic.textMuted
+    val isAligned = com.example.sensor.QiblaMath.isAlignedToQibla(headingDeg, qiblaAngleDeg)
     val animatedDialRotation by animateFloatAsState(targetValue = -headingDeg, label = "compass_rot")
+    val ringGlowColor = if (isAligned) com.example.ui.theme.ChampagneGold else SoftGold
 
     Box(
-        modifier = Modifier.size(230.dp),
+        modifier = Modifier.size(248.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Rotating compass dial
+        // Outer luminous halo when aligned with Qibla
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            if (isAligned) {
+                drawCircle(
+                    color = com.example.ui.theme.ChampagneGold.copy(alpha = 0.24f),
+                    radius = radius,
+                    center = center
+                )
+            }
+            drawCircle(
+                color = ringGlowColor.copy(alpha = if (isAligned) 0.9f else 0.55f),
+                radius = radius - 4.dp.toPx(),
+                center = center,
+                style = Stroke(width = if (isAligned) 4.dp.toPx() else 2.5.dp.toPx())
+            )
+        }
+
+        // Rotating Royal 3D compass dial
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .size(230.dp)
                 .rotate(animatedDialRotation),
             contentAlignment = Alignment.Center
         ) {
+            // Subtle 3D Kaaba compass medallion backdrop
+            Surface(
+                modifier = Modifier.size(152.dp),
+                shape = CircleShape,
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.2.dp, ringGlowColor.copy(alpha = 0.65f))
+            ) {
+                com.example.ui.components.RoyalHeroImage(
+                    drawableRes = com.example.R.drawable.img_royal_kaaba_compass,
+                    contentDescription = "اتجاه الكعبة المشرفة",
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val radius = size.minDimension / 2f
                 val center = Offset(size.width / 2f, size.height / 2f)
 
-                // Outer ring
                 drawCircle(
-                    color = borderColor,
+                    color = borderColor.copy(alpha = 0.5f),
                     radius = radius - 6.dp.toPx(),
                     center = center,
-                    style = Stroke(width = 5.dp.toPx())
-                )
-                // Inner dashed golden circle
-                drawCircle(
-                    color = dialBg,
-                    radius = radius - 16.dp.toPx(),
-                    center = center
+                    style = Stroke(width = 3.dp.toPx())
                 )
                 drawCircle(
-                    color = SoftGold,
-                    radius = radius - 16.dp.toPx(),
+                    color = ringGlowColor,
+                    radius = radius - 15.dp.toPx(),
                     center = center,
                     style = Stroke(
-                        width = 1.5.dp.toPx(),
+                        width = 1.4.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
                     )
                 )
 
-                // Qibla Arrow rotated to qiblaAngleDeg from North
-                rotate(degrees = qiblaAngleDeg, pivot = center) {
-                    val arrowTipY = center.y - radius + 28.dp.toPx()
+                // Degree tick marks every 15 degrees
+                for (deg in 0 until 360 step 15) {
+                    val isMajor = deg % 90 == 0
+                    val rad = Math.toRadians((deg - 90).toDouble())
+                    val inner = radius - (if (isMajor) 20.dp.toPx() else 12.dp.toPx())
+                    val outer = radius - 6.dp.toPx()
                     drawLine(
-                        color = primaryColor,
-                        start = center,
+                        color = if (isMajor) ringGlowColor else mutedColor.copy(alpha = 0.55f),
+                        start = Offset(
+                            center.x + (kotlin.math.cos(rad) * inner).toFloat(),
+                            center.y + (kotlin.math.sin(rad) * inner).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + (kotlin.math.cos(rad) * outer).toFloat(),
+                            center.y + (kotlin.math.sin(rad) * outer).toFloat()
+                        ),
+                        strokeWidth = if (isMajor) 2.5.dp.toPx() else 1.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Golden Qibla Pointer Arrow rotated to true qiblaAngleDeg from North
+                rotate(degrees = qiblaAngleDeg, pivot = center) {
+                    val arrowTipY = center.y - radius + 14.dp.toPx()
+                    drawLine(
+                        color = if (isAligned) com.example.ui.theme.ChampagneGold else primaryColor,
+                        start = Offset(center.x, center.y - 54.dp.toPx()),
                         end = Offset(center.x, arrowTipY + 14.dp.toPx()),
                         strokeWidth = 4.dp.toPx(),
                         cap = StrokeCap.Round
                     )
                     val tipPath = Path().apply {
                         moveTo(center.x, arrowTipY)
-                        lineTo(center.x - 9.dp.toPx(), arrowTipY + 18.dp.toPx())
-                        lineTo(center.x + 9.dp.toPx(), arrowTipY + 18.dp.toPx())
+                        lineTo(center.x - 10.dp.toPx(), arrowTipY + 20.dp.toPx())
+                        lineTo(center.x + 10.dp.toPx(), arrowTipY + 20.dp.toPx())
                         close()
                     }
-                    drawPath(path = tipPath, color = primaryColor)
-
-                    // Stylized Kaaba marker near tip
-                    val kaabaSize = 18.dp.toPx()
-                    val kaabaTop = arrowTipY + 24.dp.toPx()
-                    drawRoundRect(
-                        color = Color(0xFF181818),
-                        topLeft = Offset(center.x - kaabaSize / 2f, kaabaTop),
-                        size = Size(kaabaSize, kaabaSize),
-                        cornerRadius = CornerRadius(3.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = SoftGold,
-                        topLeft = Offset(center.x - kaabaSize / 2f, kaabaTop),
-                        size = Size(kaabaSize, kaabaSize),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
-                        style = Stroke(width = 1.5.dp.toPx())
-                    )
-                    drawLine(
-                        color = SoftGold,
-                        start = Offset(center.x - kaabaSize / 2f, kaabaTop + 5.dp.toPx()),
-                        end = Offset(center.x + kaabaSize / 2f, kaabaTop + 5.dp.toPx()),
-                        strokeWidth = 2.dp.toPx()
+                    drawPath(
+                        path = tipPath,
+                        color = if (isAligned) com.example.ui.theme.ChampagneGold else SoftGold
                     )
                 }
-
-                // Center pivot
-                drawCircle(color = SoftGold, radius = 8.dp.toPx(), center = center)
-                drawCircle(color = Color.White, radius = 3.5.dp.toPx(), center = center)
             }
 
             // Cardinal letters positioned around dial

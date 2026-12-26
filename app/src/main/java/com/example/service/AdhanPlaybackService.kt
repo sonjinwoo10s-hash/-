@@ -69,6 +69,7 @@ class AdhanPlaybackService : Service() {
         const val ACTION_SWITCH_FALLBACK = "com.example.action.ADHAN_SWITCH_FALLBACK"
         const val ACTION_RETRY = "com.example.action.ADHAN_RETRY"
         const val ACTION_STOP_ADHAN = "com.example.action.STOP_ADHAN"
+        const val ACTION_SNOOZE_ADHAN = "com.example.action.SNOOZE_ADHAN"
 
         const val EXTRA_MUEZZIN_ID = "extra_adhan_muezzin_id"
         const val EXTRA_MUEZZIN_NAME = "extra_adhan_muezzin_name"
@@ -320,6 +321,15 @@ class AdhanPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_ADHAN -> {
+                stopPlaybackAndSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SNOOZE_ADHAN -> {
+                val pKey = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_KEY) ?: "Fajr"
+                val pName = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_NAME) ?: activeTitle
+                val pTime = intent.getStringExtra(PrayerAlarmScheduler.EXTRA_PRAYER_TIME).orEmpty()
+                val snoozeMin = intent.getIntExtra(PrayerAlarmScheduler.EXTRA_OFFSET_MINUTES, 5).coerceIn(1, 30)
+                scheduleSnoozeAlarm(pKey, pName, pTime, snoozeMin)
                 stopPlaybackAndSelf()
                 return START_NOT_STICKY
             }
@@ -1051,6 +1061,31 @@ class AdhanPlaybackService : Service() {
                 ).build()
             )
 
+        if (playbackMode == PlaybackMode.ALARM && com.example.data.local.AdhanVisualPrefs.load(this).popupEnabled) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val canUseFsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                nm?.canUseFullScreenIntent() == true
+            } else {
+                true
+            }
+            val popupIntent = Intent(this, com.example.ui.screens.AdhanPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(com.example.ui.screens.AdhanPopupActivity.EXTRA_PRAYER_NAME, activeTitle.removePrefix("أذان ").trim())
+                putExtra(com.example.ui.screens.AdhanPopupActivity.EXTRA_PRAYER_TIME, activeSubtitle.substringAfter("•").trim())
+                putExtra(com.example.ui.screens.AdhanPopupActivity.EXTRA_MUEZZIN_NAME, activeMuezzinName)
+            }
+            val popupPending = PendingIntent.getActivity(
+                this,
+                4109,
+                popupIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setContentIntent(popupPending)
+            if (canUseFsi) {
+                builder.setFullScreenIntent(popupPending, true)
+            }
+        }
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setPriority(
                 if (playbackMode == PlaybackMode.ALARM) Notification.PRIORITY_HIGH else Notification.PRIORITY_LOW
@@ -1058,6 +1093,30 @@ class AdhanPlaybackService : Service() {
         }
 
         return builder.build()
+    }
+
+    private fun scheduleSnoozeAlarm(prayerKey: String, prayerName: String, prayerTime: String, snoozeMinutes: Int) {
+        val am = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+        val triggerAtMs = System.currentTimeMillis() + snoozeMinutes * 60_000L
+        val intent = Intent(this, com.example.receiver.AdhanReceiver::class.java).apply {
+            action = com.example.receiver.AdhanReceiver.ACTION_TRIGGER_ADHAN
+            putExtra(PrayerAlarmScheduler.EXTRA_PRAYER_KEY, prayerKey)
+            putExtra(PrayerAlarmScheduler.EXTRA_PRAYER_NAME, prayerName)
+            putExtra(PrayerAlarmScheduler.EXTRA_PRAYER_TIME, prayerTime)
+        }
+        val pi = PendingIntent.getBroadcast(
+            this,
+            4199,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            } else {
+                am.setExact(android.app.AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            }
+        }
     }
 
     private fun serviceActionPendingIntent(action: String, requestCode: Int): PendingIntent {

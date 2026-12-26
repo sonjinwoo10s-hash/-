@@ -18,7 +18,12 @@ data class IslamicExtendedColors(
     val emeraldSoft: Color,
     val cardAlt: Color,
     val border: Color,
-    val textMuted: Color
+    val textMuted: Color,
+    val champagneGold: Color = ChampagneGold,
+    val obsidian: Color = ObsidianBlack,
+    val goldBorder: Color = AntiqueGold.copy(alpha = 0.42f),
+    val royalAccent: Color = RoyalDarkGreen,
+    val isDark: Boolean = false
 )
 
 val LocalIslamicColors = staticCompositionLocalOf {
@@ -30,7 +35,12 @@ val LocalIslamicColors = staticCompositionLocalOf {
         emeraldSoft = EmeraldSoft,
         cardAlt = CardAltLight,
         border = BorderLight,
-        textMuted = TextMutedLight
+        textMuted = TextMutedLight,
+        champagneGold = ChampagneGold,
+        obsidian = ObsidianBlack,
+        goldBorder = AntiqueGold.copy(alpha = 0.38f),
+        royalAccent = RoyalDarkGreen,
+        isDark = false
     )
 }
 
@@ -39,13 +49,13 @@ private val LightColorScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = EmeraldSoft,
     onPrimaryContainer = DeepGreen,
-    secondary = SoftGold,
+    secondary = AntiqueGold,
     onSecondary = Color(0xFF1A1405),
     secondaryContainer = GoldSoft,
     onSecondaryContainer = GoldDeepText,
-    tertiary = DeepGreen,
+    tertiary = RoyalDarkGreen,
     onTertiary = Color.White,
-    background = WarmCream,
+    background = WarmIvory,
     onBackground = TextMainLight,
     surface = CardLight,
     onSurface = TextMainLight,
@@ -57,15 +67,15 @@ private val LightColorScheme = lightColorScheme(
 
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldDarkPrimary,
-    onPrimary = Color.White,
+    onPrimary = Color(0xFF041C14),
     primaryContainer = EmeraldSoftDark,
-    onPrimaryContainer = Color(0xFF9BE8CE),
+    onPrimaryContainer = Color(0xFFA6ECD3),
     secondary = GoldDark,
-    onSecondary = Color(0xFF1A1405),
+    onSecondary = Color(0xFF1B1406),
     secondaryContainer = GoldSoftDark,
-    onSecondaryContainer = GoldDark,
-    tertiary = DeepGreenDark,
-    onTertiary = Color.White,
+    onSecondaryContainer = ChampagneGold,
+    tertiary = RoyalDarkGreen,
+    onTertiary = WarmIvory,
     background = BackgroundDark,
     onBackground = TextMainDark,
     surface = CardDark,
@@ -87,22 +97,32 @@ fun RafiqAlMuslimTheme(
             deepGreen = DeepGreenDark,
             gold = GoldDark,
             goldSoft = GoldSoftDark,
-            goldText = GoldDark,
+            goldText = ChampagneGold,
             emeraldSoft = EmeraldSoftDark,
             cardAlt = CardAltDark,
             border = BorderDark,
-            textMuted = TextMutedDark
+            textMuted = TextMutedDark,
+            champagneGold = ChampagneGold,
+            obsidian = ObsidianBlack,
+            goldBorder = GoldDark.copy(alpha = 0.40f),
+            royalAccent = Color(0xFF0C4837),
+            isDark = true
         )
     } else {
         IslamicExtendedColors(
             deepGreen = DeepGreen,
-            gold = SoftGold,
+            gold = AntiqueGold,
             goldSoft = GoldSoft,
             goldText = GoldDeepText,
             emeraldSoft = EmeraldSoft,
             cardAlt = CardAltLight,
             border = BorderLight,
-            textMuted = TextMutedLight
+            textMuted = TextMutedLight,
+            champagneGold = ChampagneGold,
+            obsidian = ObsidianBlack,
+            goldBorder = AntiqueGold.copy(alpha = 0.42f),
+            royalAccent = RoyalDarkGreen,
+            isDark = false
         )
     }
 

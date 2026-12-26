@@ -91,7 +91,7 @@ object OfflineIslamicData {
             arabicName = "ياسر الدوسري",
             riwayahName = "حفص عن عاصم - مرتل",
             serverUrl = "https://server11.mp3quran.net/yasser/",
-            fallbackUrlTemplate = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/{surah}.mp3",
+            fallbackUrlTemplate = null,
             isFeatured = true
         ),
         ReciterOption(
@@ -115,7 +115,7 @@ object OfflineIslamicData {
             arabicName = "عبد الباسط عبد الصمد (مجود)",
             riwayahName = "حفص عن عاصم - مجود",
             serverUrl = "https://server7.mp3quran.net/basit/Almusshaf-Al-Mojawwad/",
-            fallbackUrlTemplate = "https://server7.mp3quran.net/basit/{padded}.mp3",
+            fallbackUrlTemplate = null,
             isFeatured = true
         ),
         ReciterOption(
@@ -139,7 +139,7 @@ object OfflineIslamicData {
             arabicName = "ناصر القطامي",
             riwayahName = "حفص عن عاصم - مرتل",
             serverUrl = "https://server6.mp3quran.net/qtm/",
-            fallbackUrlTemplate = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/{surah}.mp3",
+            fallbackUrlTemplate = null,
             isFeatured = true
         ),
         ReciterOption(
@@ -147,7 +147,7 @@ object OfflineIslamicData {
             arabicName = "إسلام صبحي",
             riwayahName = "حفص عن عاصم - مرتل",
             serverUrl = "https://server14.mp3quran.net/islam/Rewayat-Hafs-A-n-Assem/",
-            fallbackUrlTemplate = "https://cdn.islamic.network/quran/audio-surah/128/ar.alafasy/{surah}.mp3",
+            fallbackUrlTemplate = null,
             isFeatured = true
         ),
         ReciterOption(
@@ -163,7 +163,7 @@ object OfflineIslamicData {
             arabicName = "سعد الغامدي",
             riwayahName = "حفص عن عاصم - مرتل",
             serverUrl = "https://server7.mp3quran.net/s_gmd/",
-            fallbackUrlTemplate = "https://cdn.islamic.network/quran/audio-surah/128/ar.saoodshuraym/{surah}.mp3",
+            fallbackUrlTemplate = null,
             isFeatured = true
         )
     )

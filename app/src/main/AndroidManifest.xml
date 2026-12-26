@@ -23,6 +23,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:name=".RafiqApplication"
@@ -54,6 +55,15 @@
             android:exported="false"
             android:theme="@style/Theme.MyApplication" />
 
+        <activity
+            android:name=".ui.screens.AdhanPopupActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.MyApplication" />
+
         <service
             android:name=".service.AdhanPlaybackService"
             android:exported="false"
@@ -75,6 +85,10 @@
 
         <receiver
             android:name=".receiver.AdhanReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".receiver.SalawatReceiver"
             android:exported="false" />
 
         <receiver

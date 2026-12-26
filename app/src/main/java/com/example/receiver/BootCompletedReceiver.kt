@@ -45,6 +45,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 )
             }
             runCatching { PrayerAlarmScheduler.scheduleAllPrayers(context) }
+            runCatching { com.example.alarm.SalawatAlarmScheduler.scheduleNext(context) }
             runCatching { PrayerCountdownService.syncState(context) }
             runCatching { PrayerTimesWidgetProvider.updateAllWidgets(context) }
         }
